@@ -26,7 +26,7 @@ import {
   Table,
   Check,
 } from 'lucide-react';
-import { contactsApi, dealsApi, channelsApi } from '../api';
+import { contactsApi, dealsApi, channelsApi, conversationsApi } from '../api';
 import type { Contact, Deal, Channel, SpreadsheetPreview, ColumnMapping } from '../types';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
@@ -131,6 +131,10 @@ export const ContactsPage: React.FC = () => {
   // Contact Detail Drawer
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [contactDeals, setContactDeals] = useState<Deal[]>([]);
+  // The chat this contact already has (the most recent one), so "View Inbox" can open it. null = no chat yet.
+  const [contactConversationId, setContactConversationId] = useState<string | null>(null);
+  // Which contact the details panel is for, so a slow answer about the previous contact is ignored.
+  const openContactIdRef = useRef<string | null>(null);
   const [editDetailTagInput, setEditDetailTagInput] = useState('');
 
   const { showToast } = useToast();
@@ -408,6 +412,17 @@ export const ContactsPage: React.FC = () => {
 
   const handleSelectContact = async (contact: Contact) => {
     setSelectedContact(contact);
+    setContactConversationId(null);
+    openContactIdRef.current = contact.id;
+    // Newest chat first (the server sorts by last message). A failure just hides the button: it is a shortcut.
+    conversationsApi
+      .list({ contactId: contact.id })
+      .then((chats) => {
+        if (openContactIdRef.current === contact.id) setContactConversationId(chats[0]?.id ?? null);
+      })
+      .catch(() => {
+        if (openContactIdRef.current === contact.id) setContactConversationId(null);
+      });
     try {
       const allDeals = await dealsApi.list();
       setContactDeals(allDeals.filter((d) => d.contactId === contact.id));
@@ -1666,11 +1681,13 @@ export const ContactsPage: React.FC = () => {
 
             {/* Quick Actions */}
             <div className="pt-4 border-t border-gray-100 flex gap-2">
-              <Link to="/inbox" className="flex-1">
-                <Button variant="outline" size="sm" className="w-full" icon={<MessageSquare className="w-3.5 h-3.5" />}>
-                  View Inbox
-                </Button>
-              </Link>
+              {contactConversationId && (
+                <Link to={`/inbox?id=${contactConversationId}`} className="flex-1">
+                  <Button variant="outline" size="sm" className="w-full" icon={<MessageSquare className="w-3.5 h-3.5" />}>
+                    View in Inbox
+                  </Button>
+                </Link>
+              )}
               <Link to="/campaigns/new" className="flex-1">
                 <Button variant="primary" size="sm" className="w-full" icon={<Plus className="w-3.5 h-3.5" />}>
                   Start Campaign

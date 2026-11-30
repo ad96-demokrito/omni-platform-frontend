@@ -309,6 +309,8 @@ export interface ConversationListParams {
   assignedTo?: string;
   /** A team id, or 'mine' for any team the caller belongs to. */
   teamId?: string;
+  /** Only this contact's conversations. */
+  contactId?: string;
 }
 
 export interface SessionWindow {
