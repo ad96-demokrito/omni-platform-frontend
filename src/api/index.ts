@@ -154,6 +154,13 @@ export const contactsApi = {
   list: (limit = 100, offset = 0, options: { channelId?: string; tag?: string; search?: string } = {}) =>
     apiClient.get<Contact[]>('/contacts', { limit, offset, ...options }),
 
+  /**
+   * All contacts (or the filtered list) as a CSV with the columns the importer reads, so it can be imported back
+   * unchanged. Workspace owner/admin only; the server limits how often and how many.
+   */
+  exportCsv: (options: { channelId?: string; tag?: string; search?: string } = {}) =>
+    apiClient.get<Blob>('/contacts/export', options, { responseType: 'blob' }),
+
   getTags: () => apiClient.get<string[]>('/contacts/tags'),
 
   getAttributeKeys: () => apiClient.get<string[]>('/contacts/attribute-keys'),

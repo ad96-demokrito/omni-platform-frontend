@@ -29,6 +29,8 @@ import {
 import { contactsApi, dealsApi, channelsApi } from '../api';
 import type { Contact, Deal, Channel, SpreadsheetPreview, ColumnMapping } from '../types';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { downloadBlob } from '../utils/download';
 import { useDialog } from '../context/DialogContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
@@ -133,6 +135,10 @@ export const ContactsPage: React.FC = () => {
 
   const { showToast } = useToast();
   const { confirm } = useDialog();
+  const { user } = useAuth();
+  // Exporting personal data is for the workspace owner and admins only (the server enforces it too).
+  const canExport = user?.role === 'owner' || user?.role === 'admin';
+  const [isExporting, setIsExporting] = useState(false);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -468,6 +474,24 @@ export const ContactsPage: React.FC = () => {
     }
   };
 
+  const handleExportContacts = async () => {
+    setIsExporting(true);
+    try {
+      const file = await contactsApi.exportCsv({
+        channelId: channelFilter !== 'all' ? channelFilter : undefined,
+        tag: selectedTagFilter !== 'all' ? selectedTagFilter : undefined,
+        search: searchQuery.trim() || undefined,
+      });
+      downloadBlob(file, `contacts-${new Date().toISOString().slice(0, 10)}.csv`);
+      showToast('Contacts exported. The file can be imported back as it is.', 'success');
+    } catch (err) {
+      // The server's messages (rate limit, too many contacts) are written for the user.
+      showToast(err instanceof Error ? err.message : 'Could not export the contacts', 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handleDownloadSampleCsv = () => {
     const csvContent =
       'Name,Phone,Email,Company,Product,Price,Tags\n' +
@@ -532,6 +556,23 @@ export const ContactsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {canExport && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportContacts}
+              disabled={isExporting}
+              icon={<Download className="w-4 h-4 text-primary-600" />}
+              title="Download a CSV with the same columns the importer reads"
+            >
+              {isExporting
+                ? 'Preparing...'
+                : channelFilter !== 'all' || selectedTagFilter !== 'all' || searchQuery.trim()
+                ? 'Export filtered contacts'
+                : 'Export all contacts'}
+            </Button>
+          )}
+
           <Button
             variant="outline"
             size="sm"
