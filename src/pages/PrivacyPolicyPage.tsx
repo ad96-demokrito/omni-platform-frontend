@@ -15,14 +15,15 @@ import {
   FileCheck,
 } from 'lucide-react';
 import { PublicLegalLayout } from '../components/layout/PublicLegalLayout';
+import { LEGAL_CONTACT, LEGAL_LAST_UPDATED } from '../lib/legal';
 
 export const PrivacyPolicyPage: React.FC = () => {
   return (
     <PublicLegalLayout
       title="Privacy Policy"
       subtitle="Detailed privacy disclosures regarding how Omni Platform collects, processes, protects, and stores user data, WhatsApp Business API communications, and contact information."
-      lastUpdated="September 3, 2026"
-      badge="Meta Verified & GDPR Compliant"
+      lastUpdated={LEGAL_LAST_UPDATED}
+      badge="Privacy Policy"
     >
       {/* Quick Summary Highlights */}
       <div className="bg-slate-50 rounded-xl p-5 border border-slate-200/80 space-y-3">
@@ -254,8 +255,8 @@ export const PrivacyPolicyPage: React.FC = () => {
           </div>
           <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/60">
             <Shield className="w-4 h-4 text-indigo-600 mb-1.5" />
-            <h5 className="font-bold text-slate-900 mb-1">TLS 1.3 in Transit</h5>
-            <p>All client connections, Webhooks from Meta, and outbound API calls use mandatory TLS 1.3 / HTTPS encryption.</p>
+            <h5 className="font-bold text-slate-900 mb-1">Encrypted in Transit</h5>
+            <p>All client connections, webhooks from Meta, and outbound API calls use HTTPS (TLS) encryption.</p>
           </div>
         </div>
       </section>
@@ -308,10 +309,10 @@ export const PrivacyPolicyPage: React.FC = () => {
           <div className="space-y-1">
             <h4 className="text-xs font-bold text-primary-900 flex items-center gap-1.5">
               <Trash2 className="w-4 h-4 text-primary-700" />
-              Meta User Data Deletion Request & Callback Portal
+              Meta User Data Deletion
             </h4>
             <p className="text-xs text-primary-700">
-              Submit an interactive data erasure request and receive a verifiable tracking confirmation code.
+              See how to remove the app from your Meta account and check the status of a deletion request.
             </p>
           </div>
           <Link
@@ -334,8 +335,8 @@ export const PrivacyPolicyPage: React.FC = () => {
         </p>
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5 text-slate-700">
           <p><strong>Omni Platform Privacy & Compliance Team</strong></p>
-          <p>Data Protection Officer (DPO): <a href="mailto:dpo@omni-platform.com" className="text-primary-600 hover:underline">dpo@omni-platform.com</a></p>
-          <p>General Privacy Inquiries: <a href="mailto:privacy@omni-platform.com" className="text-primary-600 hover:underline">privacy@omni-platform.com</a></p>
+          <p>Data Protection Officer (DPO): <a href={`mailto:${LEGAL_CONTACT.dpoEmail}`} className="text-primary-600 hover:underline">{LEGAL_CONTACT.dpoEmail}</a></p>
+          <p>General Privacy Inquiries: <a href={`mailto:${LEGAL_CONTACT.privacyEmail}`} className="text-primary-600 hover:underline">{LEGAL_CONTACT.privacyEmail}</a></p>
           <p>Response Time: All formal privacy and deletion requests are addressed within 48 business hours.</p>
         </div>
       </section>

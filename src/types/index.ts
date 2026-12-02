@@ -109,6 +109,8 @@ export interface ChannelSettings {
 export interface WhatsAppOnboardingConfig {
   appId: string | null;
   configId: string | null;
+  /** Graph API version for FB.init, e.g. "v26.0" (single source: backend META_GRAPH_API_BASE_URL). */
+  graphApiVersion?: string;
 }
 
 export interface OnboardingCapacity {
@@ -216,6 +218,8 @@ export interface Contact {
   channel?: string;
   externalId?: string;
   external_id?: string; // phone number or telegram chat ID
+  /** Messaging consent. 'opted_out' contacts are skipped by campaigns. */
+  opt_in_status?: 'opted_in' | 'opted_out' | 'unknown';
   name: string | null;
   email?: string | null;
   attributes?: {

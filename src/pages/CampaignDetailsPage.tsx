@@ -84,18 +84,21 @@ export const CampaignDetailsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [consent, setConsent] = useState<{ optedIn: number; unknown: number; optedOut: number } | null>(null);
   const limit = 20;
 
   const loadData = useCallback(async (showLoadingSpinner = true) => {
     if (!id) return;
     if (showLoadingSpinner) setIsLoading(true);
     try {
-      const [analyticsData, campaignData] = await Promise.all([
+      const [analyticsData, campaignData, consentData] = await Promise.all([
         campaignsApi.getAnalytics(id),
         campaignsApi.get(id),
+        campaignsApi.getConsent(id).catch(() => null),
       ]);
       setAnalytics(analyticsData);
       setCampaign(campaignData);
+      setConsent(consentData);
     } catch (err: any) {
       showToast(err?.message || 'Failed to load campaign analytics', 'error');
     } finally {
@@ -424,6 +427,27 @@ export const CampaignDetailsPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {consent && (consent.unknown > 0 || consent.optedOut > 0) && (
+        <div role="note" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <p className="leading-relaxed">
+            {consent.optedOut > 0 && (
+              <>
+                <strong>{consent.optedOut}</strong> recipient{consent.optedOut === 1 ? '' : 's'} opted out and will be
+                skipped.{' '}
+              </>
+            )}
+            {consent.unknown > 0 && (
+              <>
+                <strong>{consent.unknown}</strong> recipient{consent.unknown === 1 ? ' has' : 's have'} no recorded
+                permission to receive WhatsApp messages. WhatsApp requires that people agreed to hear from your
+                business; you can record this on the Contacts page.
+              </>
+            )}
+          </p>
+        </div>
+      )}
 
       {/* KPI Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

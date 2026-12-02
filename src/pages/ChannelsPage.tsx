@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useMemo } from 'react';
+import React, { useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import {
   Radio,
   Plus,
@@ -48,6 +48,8 @@ import { WhatsAppTemplateCreateModal } from '../components/channels/WhatsAppTemp
 import { cn } from '../lib/utils';
 import { getTierInfo, ALL_TIERS } from '../lib/whatsapp-tiers';
 import { useToast } from '../context/ToastContext';
+import { useDialog } from '../context/DialogContext';
+import { useRealtimeEvent } from '../hooks/useWebSocket';
 import { useDebounce } from '../hooks/useDebounce';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
@@ -199,6 +201,7 @@ export const ChannelsPage: React.FC = () => {
   const [isSubmittingManual, setIsSubmittingManual] = useState(false);
 
   const { showToast } = useToast();
+  const { confirm } = useDialog();
 
   const loadData = async () => {
     setIsLoading(true);
@@ -238,7 +241,7 @@ export const ChannelsPage: React.FC = () => {
           cookie: true,
           autoLogAppEvents: true,
           xfbml: true,
-          version: 'v21.0',
+          version: config.graphApiVersion || 'v26.0',
         });
         fbInitializedRef.current = true;
         setIsFbSdkLoaded(true);
@@ -291,6 +294,9 @@ export const ChannelsPage: React.FC = () => {
 
       const channelName = newChannel.displayName || newChannel.display_name || 'WhatsApp Channel';
       showToast(`Connected "${channelName}" successfully!`, 'success');
+      if (newChannel.registrationStatus === 'failed') {
+        showToast('The number is connected, but Meta did not confirm its registration for the Cloud API. If messages do not send, reconnect it or check the number in WhatsApp Manager.', 'info');
+      }
       setIsEmbeddedModalOpen(false);
       setEmbeddedForm({ code: '', wabaId: '', phoneNumberId: '', displayName: '' });
       metaDataRef.current = {};
@@ -529,19 +535,51 @@ export const ChannelsPage: React.FC = () => {
     }
   };
 
-  // Open Templates modal
-  const handleOpenTemplatesModal = async (channel: Channel) => {
-    setActiveChannel(channel);
-    setIsTemplatesModalOpen(true);
-    setIsLoadingTemplates(true);
+  const fetchTemplates = async (channelId: string, showSpinner: boolean) => {
+    if (showSpinner) setIsLoadingTemplates(true);
     try {
-      const list = await channelsApi.getTemplates(channel.id);
-      setTemplates(list);
+      setTemplates(await channelsApi.getTemplates(channelId));
     } catch (err: any) {
       const errMsg = err?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to fetch templates');
       showToast(errMsg, 'error');
     } finally {
-      setIsLoadingTemplates(false);
+      if (showSpinner) setIsLoadingTemplates(false);
+    }
+  };
+
+  // Open Templates modal
+  const handleOpenTemplatesModal = async (channel: Channel) => {
+    setActiveChannel(channel);
+    setIsTemplatesModalOpen(true);
+    await fetchTemplates(channel.id, true);
+  };
+
+  // Meta reports a review outcome (approved / rejected / ...) through the webhook; refresh the open list.
+  const handleTemplateStatusEvent = useCallback(
+    (event: { channelId?: string; templateName?: string; event?: string }) => {
+      if (!isTemplatesModalOpen || !activeChannel || event?.channelId !== activeChannel.id) return;
+      void fetchTemplates(activeChannel.id, false);
+      showToast(`Template "${event.templateName}" is now ${String(event.event || 'updated').toLowerCase()}.`, 'info');
+    },
+    [isTemplatesModalOpen, activeChannel]
+  );
+  useRealtimeEvent('template:status', handleTemplateStatusEvent);
+
+  const handleDeleteTemplate = async (templateName: string) => {
+    if (!activeChannel) return;
+    const confirmed = await confirm({
+      title: 'Delete template?',
+      message: `"${templateName}" will be deleted in every language. WhatsApp will not let you reuse this name for 30 days.`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      await channelsApi.deleteTemplate(activeChannel.id, templateName);
+      setTemplates((current) => current.filter((tpl) => tpl.name !== templateName));
+      showToast('Template deleted', 'success');
+    } catch (err: any) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete template', 'error');
     }
   };
 
@@ -1834,6 +1872,19 @@ export const ChannelsPage: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Delete template ${tpl.name}`}
+                          title="Delete template"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDeleteTemplate(tpl.name);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          className="p-1 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       <Badge
                         variant={
                           tpl.status === 'APPROVED'

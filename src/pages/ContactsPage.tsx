@@ -101,6 +101,7 @@ export const ContactsPage: React.FC = () => {
   const [newContactEmail, setNewContactEmail] = useState('');
   const [newContactChannelId, setNewContactChannelId] = useState('');
   const [newContactTags, setNewContactTags] = useState<string[]>(['lead']);
+  const [newContactOptIn, setNewContactOptIn] = useState(false);
   const [newTagInput, setNewTagInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -110,6 +111,7 @@ export const ContactsPage: React.FC = () => {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importChannelId, setImportChannelId] = useState('');
   const [importTags, setImportTags] = useState<string[]>(['followup']);
+  const [importOptIn, setImportOptIn] = useState(false);
   const [importTagInput, setImportTagInput] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
@@ -188,6 +190,7 @@ export const ContactsPage: React.FC = () => {
         tags: newContactTags,
         countryCode: newContactCountryCode,
         defaultCountryCode: newContactCountryCode,
+        optIn: newContactOptIn,
       });
 
       setContacts((prev) => [contact, ...prev]);
@@ -196,6 +199,7 @@ export const ContactsPage: React.FC = () => {
       setNewContactExternalId('');
       setNewContactEmail('');
       setNewContactTags(['lead']);
+      setNewContactOptIn(false);
       showToast('Contact created successfully!', 'success');
 
       // Refresh tags
@@ -288,6 +292,7 @@ export const ContactsPage: React.FC = () => {
     formData.append('countryCode', importCountryCode);
     formData.append('defaultCountryCode', importCountryCode);
     formData.append('mapping', JSON.stringify(mapping));
+    formData.append('optIn', String(importOptIn));
 
     try {
       const result = await contactsApi.importFile(formData);
@@ -428,6 +433,18 @@ export const ContactsPage: React.FC = () => {
       setContactDeals(allDeals.filter((d) => d.contactId === contact.id));
     } catch (err) {
       showToast('Failed to load contact deals', 'error');
+    }
+  };
+
+  const handleSetOptIn = async (status: 'opted_in' | 'opted_out') => {
+    if (!selectedContact) return;
+    try {
+      await contactsApi.setOptIn(selectedContact.id, status);
+      setSelectedContact({ ...selectedContact, opt_in_status: status });
+      setContacts((prev) => prev.map((c) => (c.id === selectedContact.id ? { ...c, opt_in_status: status } : c)));
+      showToast(status === 'opted_in' ? 'Marked as opted in' : 'Marked as opted out', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update permission', 'error');
     }
   };
 
@@ -839,6 +856,12 @@ export const ContactsPage: React.FC = () => {
                           </div>
                           <div>
                             <p className="text-xs font-semibold text-gray-900">{contact.name || 'Unnamed Contact'}</p>
+                            {contact.opt_in_status === 'opted_out' && (
+                              <Badge variant="danger" size="sm">Opted out</Badge>
+                            )}
+                            {contact.opt_in_status === 'opted_in' && (
+                              <Badge variant="success" size="sm">Opted in</Badge>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -1347,6 +1370,22 @@ export const ContactsPage: React.FC = () => {
             </div>
           )}
 
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={importOptIn}
+              onChange={(e) => setImportOptIn(e.target.checked)}
+              className="mt-0.5 w-3.5 h-3.5 rounded border-gray-300 text-primary-600"
+            />
+            <span>
+              <span className="font-semibold block">These contacts have agreed to receive WhatsApp messages from my business</span>
+              <span className="text-[11px] text-gray-500">
+                WhatsApp requires permission before you message people first. This is recorded on each contact; anyone who
+                has already opted out stays opted out.
+              </span>
+            </span>
+          </label>
+
           <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
             <Button variant="outline" type="button" onClick={() => setIsImportModalOpen(false)}>
               Cancel
@@ -1502,6 +1541,22 @@ export const ContactsPage: React.FC = () => {
             </div>
           </div>
 
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={newContactOptIn}
+              onChange={(e) => setNewContactOptIn(e.target.checked)}
+              className="mt-0.5 w-3.5 h-3.5 rounded border-gray-300 text-primary-600"
+            />
+            <span>
+              <span className="font-semibold block">This contact has agreed to receive WhatsApp messages from my business</span>
+              <span className="text-[11px] text-gray-500">
+                WhatsApp requires permission before you message people first. This is recorded on each contact; anyone who
+                has already opted out stays opted out.
+              </span>
+            </span>
+          </label>
+
           <div className="flex justify-end gap-2 pt-3">
             <Button variant="outline" type="button" onClick={() => setIsAddModalOpen(false)}>
               Cancel
@@ -1537,6 +1592,42 @@ export const ContactsPage: React.FC = () => {
                 <p className="text-xs text-gray-700">
                   {formatDateTime(selectedContact.createdAt || selectedContact.created_at || '')}
                 </p>
+              </div>
+            </div>
+
+            {/* Messaging consent */}
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                WhatsApp permission
+              </label>
+              <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 border border-gray-200">
+                <span className="text-xs text-gray-700">
+                  {selectedContact.opt_in_status === 'opted_in'
+                    ? 'Opted in: agreed to receive messages'
+                    : selectedContact.opt_in_status === 'opted_out'
+                    ? 'Opted out: will not receive campaigns'
+                    : 'No permission recorded'}
+                </span>
+                <div className="flex gap-1.5 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    disabled={selectedContact.opt_in_status === 'opted_in'}
+                    onClick={() => handleSetOptIn('opted_in')}
+                  >
+                    Mark opted in
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    disabled={selectedContact.opt_in_status === 'opted_out'}
+                    onClick={() => handleSetOptIn('opted_out')}
+                  >
+                    Mark opted out
+                  </Button>
+                </div>
               </div>
             </div>
 

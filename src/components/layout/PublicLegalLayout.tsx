@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Button } from '../common/Button';
+import { LEGAL_CONTACT, LEGAL_LAST_UPDATED } from '../../lib/legal';
 
 interface PublicLegalLayoutProps {
   children: React.ReactNode;
@@ -28,7 +29,7 @@ export const PublicLegalLayout: React.FC<PublicLegalLayoutProps> = ({
   children,
   title,
   subtitle,
-  lastUpdated = 'September 3, 2026',
+  lastUpdated = LEGAL_LAST_UPDATED,
   badge = 'Compliance & Legal Center',
 }) => {
   const location = useLocation();
@@ -263,12 +264,12 @@ export const PublicLegalLayout: React.FC<PublicLegalLayoutProps> = ({
             <div className="space-y-2">
               <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Privacy & DPO Contact</h4>
               <p className="text-xs text-slate-500">
-                For privacy requests, GDPR inquiries, or Meta verification verification assistance:
+                For privacy requests and GDPR inquiries:
               </p>
               <div className="flex items-center gap-1.5 text-xs text-primary-600 font-medium">
                 <Mail className="w-3.5 h-3.5" />
-                <a href="mailto:privacy@omni-platform.com" className="hover:underline">
-                  privacy@omni-platform.com
+                <a href={`mailto:${LEGAL_CONTACT.privacyEmail}`} className="hover:underline">
+                  {LEGAL_CONTACT.privacyEmail}
                 </a>
               </div>
             </div>

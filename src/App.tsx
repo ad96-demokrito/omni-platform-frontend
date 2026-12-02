@@ -30,6 +30,7 @@ import { DocumentationPage } from './pages/DocumentationPage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { TermsPage } from './pages/TermsPage';
 import { DataDeletionPage } from './pages/DataDeletionPage';
+import { LandingPage } from './pages/LandingPage';
 import { WebchatStandalonePage } from './pages/WebchatStandalonePage';
 import { Spinner } from './components/common/Tabs';
 
@@ -46,7 +47,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    // Logged-out visitors land on the public product page, which links to sign in and sign up.
+    return <Navigate to="/welcome" replace />;
   }
 
   return <>{children}</>;
@@ -114,6 +116,14 @@ function App() {
             />
 
             {/* Public Legal & Compliance Routes (Unauthenticated for Meta App Review & Direct Manual Access) */}
+            <Route
+              path="/welcome"
+              element={
+                <PublicRoute>
+                  <LandingPage />
+                </PublicRoute>
+              }
+            />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsPage />} />

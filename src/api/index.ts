@@ -133,6 +133,9 @@ export const channelsApi = {
     channelId: string,
     data: CreateWhatsAppTemplatePayload
   ) => apiClient.post<WhatsAppTemplate>(`/channels/${channelId}/templates`, data),
+
+  deleteTemplate: (channelId: string, name: string) =>
+    apiClient.delete<void>(`/channels/${channelId}/templates/${encodeURIComponent(name)}`),
 };
 
 // ==================== WHATSAPP ONBOARDING API ====================
@@ -146,11 +149,18 @@ export const whatsappOnboardingApi = {
     wabaId?: string;
     phoneNumberId?: string;
     displayName?: string;
-  }) => apiClient.post<Channel>('/whatsapp-onboarding/callback', data),
+  }) =>
+    apiClient.post<Channel & { registrationStatus?: 'registered' | 'already_active' | 'failed' | null }>(
+      '/whatsapp-onboarding/callback',
+      data
+    ),
 };
 
 // ==================== CONTACTS API ====================
 export const contactsApi = {
+  setOptIn: (contactId: string, status: 'opted_in' | 'opted_out') =>
+    apiClient.post<{ id: string; optInStatus: string }>(`/contacts/${contactId}/opt-in`, { status }),
+
   list: (limit = 100, offset = 0, options: { channelId?: string; tag?: string; search?: string } = {}) =>
     apiClient.get<Contact[]>('/contacts', { limit, offset, ...options }),
 
@@ -178,6 +188,8 @@ export const contactsApi = {
     attributes?: Record<string, any>;
     countryCode?: string;
     defaultCountryCode?: string;
+    /** The business confirms this person agreed to be messaged. */
+    optIn?: boolean;
   }) => apiClient.post<Contact>('/contacts', data),
 
   update: (id: string, data: { name?: string; email?: string; tags?: string[]; attributes?: Record<string, any> }) =>
@@ -311,6 +323,9 @@ export const campaignsApi = {
   get: (id: string) => apiClient.get<Campaign>(`/campaigns/${id}`),
 
   getAnalytics: (id: string) => apiClient.get<CampaignAnalytics>(`/campaigns/${id}/analytics`),
+
+  getConsent: (id: string) =>
+    apiClient.get<{ optedIn: number; unknown: number; optedOut: number }>(`/campaigns/${id}/consent`),
 
   getRecipients: (
     id: string,

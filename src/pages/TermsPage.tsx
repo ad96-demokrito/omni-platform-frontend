@@ -12,13 +12,14 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { PublicLegalLayout } from '../components/layout/PublicLegalLayout';
+import { LEGAL_CONTACT, LEGAL_LAST_UPDATED } from '../lib/legal';
 
 export const TermsPage: React.FC = () => {
   return (
     <PublicLegalLayout
       title="Terms of Service"
       subtitle="The binding terms and conditions governing the use of Omni Platform, WhatsApp Business Cloud API integrations, automated Flow Builder graphs, and broadcast services."
-      lastUpdated="September 3, 2026"
+      lastUpdated={LEGAL_LAST_UPDATED}
       badge="Service Terms & Acceptable Use"
     >
       {/* Quick Summary Highlights */}
@@ -260,8 +261,8 @@ export const TermsPage: React.FC = () => {
         </p>
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5 text-slate-700">
           <p><strong>Omni Platform Legal & Compliance Office</strong></p>
-          <p>Email: <a href="mailto:legal@omni-platform.com" className="text-primary-600 hover:underline">legal@omni-platform.com</a></p>
-          <p>Support & Inquiries: <a href="mailto:support@omni-platform.com" className="text-primary-600 hover:underline">support@omni-platform.com</a></p>
+          <p>Email: <a href={`mailto:${LEGAL_CONTACT.legalEmail}`} className="text-primary-600 hover:underline">{LEGAL_CONTACT.legalEmail}</a></p>
+          <p>Support & Inquiries: <a href={`mailto:${LEGAL_CONTACT.supportEmail}`} className="text-primary-600 hover:underline">{LEGAL_CONTACT.supportEmail}</a></p>
         </div>
       </section>
     </PublicLegalLayout>
