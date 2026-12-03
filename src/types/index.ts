@@ -66,6 +66,15 @@ export interface Channel {
   waba_id?: string | null;
   messagingLimitTier?: 'TIER_50' | 'TIER_250' | 'TIER_1K' | 'TIER_10K' | 'TIER_100K' | 'TIER_UNLIMITED' | string | null;
   messaging_limit_tier?: 'TIER_50' | 'TIER_250' | 'TIER_1K' | 'TIER_10K' | 'TIER_100K' | 'TIER_UNLIMITED' | string | null;
+  // Number health (plan/024): CONNECTED | FLAGGED | RESTRICTED | ..., and when it was last confirmed with Meta
+  phoneStatus?: string | null;
+  phone_status?: string | null;
+  throughputLevel?: string | null;
+  throughput_level?: string | null;
+  qualityChangedAt?: string | null;
+  quality_changed_at?: string | null;
+  healthSyncedAt?: string | null;
+  health_synced_at?: string | null;
   createdAt?: string;
   created_at?: string;
   updatedAt?: string;
@@ -91,6 +100,10 @@ export interface ChannelSettings {
     codeVerificationStatus?: 'VERIFIED' | 'NOT_VERIFIED' | string | null;
     messagingLimitTier?: 'TIER_50' | 'TIER_250' | 'TIER_1K' | 'TIER_10K' | 'TIER_100K' | 'TIER_UNLIMITED' | string | null;
     messaging_limit_tier?: 'TIER_50' | 'TIER_250' | 'TIER_1K' | 'TIER_10K' | 'TIER_100K' | 'TIER_UNLIMITED' | string | null;
+    phoneStatus?: string | null;
+    throughputLevel?: string | null;
+    qualityChangedAt?: string | null;
+    healthSyncedAt?: string | null;
     wabaName?: string | null;
     timezoneId?: string | null;
     currency?: string | null;
@@ -205,7 +218,47 @@ export interface WhatsAppTemplate {
   status?: 'APPROVED' | 'PENDING' | 'REJECTED' | string;
   category?: 'MARKETING' | 'UTILITY' | 'AUTHENTICATION' | string;
   components: TemplateComponent[];
+  /** GREEN | YELLOW | RED | UNKNOWN, from Meta (plan/024). */
+  quality_score?: string | null;
+  /** Why Meta rejected it; only set while status is REJECTED. */
+  rejected_reason?: string | null;
+  /** Set when Meta moved the template to another category. */
+  previous_category?: string | null;
   [key: string]: any;
+}
+
+/** One entry of the number / template / account health history (plan/024). */
+export interface WhatsAppHealthEvent {
+  id: string;
+  channel_id: string | null;
+  subject_type: 'phone' | 'template' | 'account';
+  subject_name: string | null;
+  field: string;
+  old_value: string | null;
+  new_value: string | null;
+  worsened: boolean;
+  source: 'webhook' | 'reconcile' | 'manual';
+  reason: string | null;
+  created_at: string;
+}
+
+export interface WhatsAppHealthEventsResponse {
+  events: WhatsAppHealthEvent[];
+  limit: number;
+  offset: number;
+}
+
+/** Payload of the realtime events channel:health and template:health. */
+export interface WhatsAppHealthAlert {
+  channelId: string | null;
+  changes: Array<{
+    subjectType: 'phone' | 'template' | 'account';
+    subjectName: string | null;
+    field: string;
+    oldValue: string | null;
+    newValue: string | null;
+    summary: string;
+  }>;
 }
 
 // Contact

@@ -34,6 +34,8 @@ import { getTierInfo, calculateTierCapacity } from '../lib/whatsapp-tiers';
 import { useToast } from '../context/ToastContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
+import { QualityBadge } from '../components/common/QualityBadge';
+import { numberHealthWarnings, phoneStatusIsBad, templateIsUnsendable } from '../lib/whatsapp-health';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
@@ -171,10 +173,9 @@ export const NewCampaignPage: React.FC = () => {
       channelsApi
         .getTemplates(selectedChannelId)
         .then((templates) => {
-          const approved = (templates || []).filter(
-            (t) => !t.status || t.status.toUpperCase() === 'APPROVED'
-          );
-          const listToShow = approved.length > 0 ? approved : (templates || []);
+          const sendable = (templates || []).filter((t) => !templateIsUnsendable(t.status));
+          const approved = sendable.filter((t) => !t.status || t.status.toUpperCase() === 'APPROVED');
+          const listToShow = approved.length > 0 ? approved : sendable;
           if (listToShow && listToShow.length > 0) {
             setChannelTemplates(listToShow);
             registerDynamicTemplates(listToShow);
@@ -401,6 +402,19 @@ export const NewCampaignPage: React.FC = () => {
   const selectedFlow = flows.find((f) => f.id === selectedFlowId);
   const channelTier = selectedChannel?.messagingLimitTier || selectedChannel?.messaging_limit_tier;
   const tierInfo = useMemo(() => getTierInfo(channelTier), [channelTier]);
+  const channelQuality = selectedChannel?.qualityRating || selectedChannel?.quality_rating;
+  // Warn only: the user can still send. A weak number or template can get the number restricted by Meta.
+  const healthWarnings = useMemo(() => {
+    if (!selectedChannel || selectedChannel.type !== 'whatsapp') return [];
+    const warnings = numberHealthWarnings(selectedChannel);
+    const templateQuality = (selectedTemplate?.quality_score ?? '').toUpperCase();
+    if (templateQuality === 'RED') {
+      warnings.push('The selected template has a RED quality score. Meta may pause it, which would stop this campaign.');
+    } else if (templateQuality === 'YELLOW') {
+      warnings.push('The selected template has a YELLOW quality score. Recipients are reacting badly to it.');
+    }
+    return warnings;
+  }, [selectedChannel, selectedTemplate]);
   const tierCapacity = useMemo(
     () => calculateTierCapacity(targetedContacts.length, tierInfo.limit),
     [targetedContacts.length, tierInfo.limit]
@@ -543,13 +557,34 @@ export const NewCampaignPage: React.FC = () => {
                 {channels.map((c) => {
                   const isWa = c.type === 'whatsapp';
                   const tInfo = isWa ? getTierInfo(c.messagingLimitTier || c.messaging_limit_tier) : null;
+                  const quality = isWa ? (c.qualityRating || c.quality_rating) : null;
+                  const badStatus = isWa && phoneStatusIsBad(c.phoneStatus || c.phone_status);
                   return (
                     <option key={c.id} value={c.id}>
                       {c.displayName || c.externalId || c.type} ({c.type}){tInfo ? ` • ${tInfo.shortLabel}` : ''}
+                      {quality ? ` • Quality ${quality}` : ''}
+                      {badStatus ? ` • ${c.phoneStatus || c.phone_status}` : ''}
                     </option>
                   );
                 })}
               </select>
+              {healthWarnings.length > 0 && (
+                <div
+                  role="alert"
+                  className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-900"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <div className="space-y-1">
+                    <p className="font-bold text-amber-800">Check this before sending</p>
+                    <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-800">
+                      {healthWarnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-amber-700">This is a warning only; you can still send.</p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </Card>
@@ -1326,9 +1361,7 @@ export const NewCampaignPage: React.FC = () => {
                       Audience is well within your 24-hour messaging capacity ({tierCapacity.remaining} contacts remaining).
                     </span>
                   </div>
-                  <span className="text-[10px] font-semibold text-purple-700">
-                    Meta Health: Green
-                  </span>
+                  <QualityBadge rating={channelQuality} label="Meta quality" />
                 </div>
               )}
             </div>

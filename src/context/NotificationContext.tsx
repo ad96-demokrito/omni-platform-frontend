@@ -3,7 +3,14 @@ import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import { realtimeClient, ConnectionStatus } from '../lib/socket';
 import { apiClient } from '../api/client';
-import type { AppNotification, NotificationType, Message, Conversation, HandoffEvent } from '../types';
+import type {
+  AppNotification,
+  NotificationType,
+  Message,
+  Conversation,
+  HandoffEvent,
+  WhatsAppHealthAlert,
+} from '../types';
 
 interface NotificationContextType {
   notifications: AppNotification[];
@@ -395,11 +402,34 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
     );
 
+    // 4. WhatsApp number or template got worse (plan/024). Owners and admins get the email too, so they get the bell.
+    const onHealthAlert = (title: string) => (evt: { data?: WhatsAppHealthAlert }) => {
+      const alert = evt.data;
+      if (!alert?.changes?.length || (user.role !== 'owner' && user.role !== 'admin')) return;
+      addNotification({
+        type: 'channel',
+        title,
+        body: alert.changes.map((change) => change.summary).join('\n'),
+        link: '/channels',
+        meta: { channelId: alert.channelId },
+      });
+    };
+    const unbindChannelHealth = realtimeClient.on<WhatsAppHealthAlert>(
+      'channel:health',
+      onHealthAlert('WhatsApp number needs attention')
+    );
+    const unbindTemplateHealth = realtimeClient.on<WhatsAppHealthAlert>(
+      'template:health',
+      onHealthAlert('WhatsApp template needs attention')
+    );
+
     return () => {
       unbindNewMsg();
       unbindAssigned();
       unbindHandoff();
       unbindStatus();
+      unbindChannelHealth();
+      unbindTemplateHealth();
     };
   }, [user, addNotification]);
 

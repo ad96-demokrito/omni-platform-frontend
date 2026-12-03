@@ -10,6 +10,7 @@ import type {
   WhatsAppOnboardingConfig,
   OnboardingCapacity,
   WhatsAppTemplate,
+  WhatsAppHealthEventsResponse,
   CreateWhatsAppTemplatePayload,
   Contact,
   ColumnMapping,
@@ -136,6 +137,10 @@ export const channelsApi = {
 
   deleteTemplate: (channelId: string, name: string) =>
     apiClient.delete<void>(`/channels/${channelId}/templates/${encodeURIComponent(name)}`),
+
+  /** Recent quality / status / template changes for one number (newest first). */
+  getHealthEvents: (channelId: string, params?: { limit?: number; offset?: number }) =>
+    apiClient.get<WhatsAppHealthEventsResponse>(`/channels/${channelId}/health/events`, params),
 };
 
 // ==================== WHATSAPP ONBOARDING API ====================

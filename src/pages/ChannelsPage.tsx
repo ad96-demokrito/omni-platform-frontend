@@ -42,10 +42,12 @@ import {
   Flow,
   DeepLinkResponse,
   WebchatWidget as IWebchatWidget,
+  WhatsAppHealthAlert,
+  RealtimeMessageEvent,
 } from '../types';
 import { WebchatWidget as LiveWebchatWidgetPreview } from '../components/webchat/WebchatWidget';
 import { WhatsAppTemplateCreateModal } from '../components/channels/WhatsAppTemplateCreateModal';
-import { cn } from '../lib/utils';
+import { cn, formatRelativeTime } from '../lib/utils';
 import { getTierInfo, ALL_TIERS } from '../lib/whatsapp-tiers';
 import { useToast } from '../context/ToastContext';
 import { useDialog } from '../context/DialogContext';
@@ -53,6 +55,9 @@ import { useRealtimeEvent } from '../hooks/useWebSocket';
 import { useDebounce } from '../hooks/useDebounce';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
+import { QualityBadge, PhoneStatusBadge, NameStatusBadge } from '../components/common/QualityBadge';
+import { ChannelHealthHistory } from '../components/channels/ChannelHealthHistory';
+import { humanizeEnum, templateCategoryChanged } from '../lib/whatsapp-health';
 import { CarouselCardStrip } from '../components/common/CarouselCardStrip';
 import { cardsFromTemplateComponent, isCarouselComponent } from '../utils/carousel-template';
 import { Button } from '../components/common/Button';
@@ -134,6 +139,8 @@ export const ChannelsPage: React.FC = () => {
   const [channelSettings, setChannelSettings] = useState<ChannelSettings | null>(null);
   const [isLoadingSettings, setIsLoadingSettings] = useState(false);
   const [isSyncingSettings, setIsSyncingSettings] = useState(false);
+  // Bumped after a manual sync so the health history reloads.
+  const [healthRefreshKey, setHealthRefreshKey] = useState(0);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [channelToDisconnect, setChannelToDisconnect] = useState<Channel | null>(null);
 
@@ -457,6 +464,7 @@ export const ChannelsPage: React.FC = () => {
     try {
       const updatedSettings = await channelsApi.sync(activeChannel.id);
       setChannelSettings(updatedSettings);
+      setHealthRefreshKey((key) => key + 1);
 
       // Update channels list in state
       setChannels((prev) =>
@@ -481,6 +489,14 @@ export const ChannelsPage: React.FC = () => {
             bot_first_name: meta.botFirstName,
             messagingLimitTier: meta.messagingLimitTier || meta.messaging_limit_tier,
             messaging_limit_tier: meta.messagingLimitTier || meta.messaging_limit_tier,
+            phoneStatus: meta.phoneStatus,
+            phone_status: meta.phoneStatus,
+            throughputLevel: meta.throughputLevel,
+            throughput_level: meta.throughputLevel,
+            qualityChangedAt: meta.qualityChangedAt,
+            quality_changed_at: meta.qualityChangedAt,
+            healthSyncedAt: meta.healthSyncedAt,
+            health_synced_at: meta.healthSyncedAt,
           };
         })
       );
@@ -576,6 +592,29 @@ export const ChannelsPage: React.FC = () => {
     [isTemplatesModalOpen, activeChannel]
   );
   useRealtimeEvent('template:status', handleTemplateStatusEvent);
+
+  // Meta reported a number or template getting worse: refresh what is on screen so the badges are current.
+  const handleChannelHealthEvent = useCallback(
+    () => {
+      channelsApi
+        .list()
+        .then(setChannels)
+        .catch(() => showToast('Could not refresh channel health', 'error'));
+    },
+    [showToast]
+  );
+  useRealtimeEvent('channel:health', handleChannelHealthEvent);
+
+  // The realtime client passes the whole envelope; the alert itself is in `data`.
+  const handleTemplateHealthEvent = useCallback(
+    (envelope: RealtimeMessageEvent<WhatsAppHealthAlert>) => {
+      if (!isTemplatesModalOpen || !activeChannel) return;
+      void fetchTemplates(activeChannel.id, false);
+      showToast(envelope.data?.changes?.[0]?.summary ?? 'A template changed on WhatsApp.', 'info');
+    },
+    [isTemplatesModalOpen, activeChannel]
+  );
+  useRealtimeEvent('template:health', handleTemplateHealthEvent);
 
   const handleDeleteTemplate = async (templateName: string) => {
     if (!activeChannel) return;
@@ -1006,52 +1045,11 @@ export const ChannelsPage: React.FC = () => {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                            {/* Name Status Badge */}
-                            {(channel.nameStatus || channel.name_status) && (
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
-                                  (channel.nameStatus || channel.name_status) === 'APPROVED' ||
-                                  (channel.nameStatus || channel.name_status) === 'AVAILABLE_WITHOUT_REVIEW'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : (channel.nameStatus || channel.name_status) === 'PENDING_REVIEW'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                }`}
-                              >
-                                {(channel.nameStatus || channel.name_status) === 'APPROVED' ||
-                                (channel.nameStatus || channel.name_status) === 'AVAILABLE_WITHOUT_REVIEW' ? (
-                                  <CheckCircle2 className="w-2.5 h-2.5" />
-                                ) : (channel.nameStatus || channel.name_status) === 'PENDING_REVIEW' ? (
-                                  <Clock className="w-2.5 h-2.5" />
-                                ) : (
-                                  <XCircle className="w-2.5 h-2.5" />
-                                )}
-                                Name: {channel.nameStatus || channel.name_status}
-                              </span>
-                            )}
+                            <NameStatusBadge status={channel.nameStatus || channel.name_status} />
+                            <PhoneStatusBadge status={channel.phoneStatus || channel.phone_status} />
 
-                            {/* Quality Rating */}
                             {(channel.qualityRating || channel.quality_rating) && (
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
-                                  (channel.qualityRating || channel.quality_rating) === 'GREEN'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : (channel.qualityRating || channel.quality_rating) === 'YELLOW'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                }`}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    (channel.qualityRating || channel.quality_rating) === 'GREEN'
-                                      ? 'bg-emerald-500'
-                                      : (channel.qualityRating || channel.quality_rating) === 'YELLOW'
-                                      ? 'bg-amber-500'
-                                      : 'bg-rose-500'
-                                  }`}
-                                />
-                                Quality: {channel.qualityRating || channel.quality_rating}
-                              </span>
+                              <QualityBadge rating={channel.qualityRating || channel.quality_rating} label="Quality" />
                             )}
 
                             {/* WhatsApp 24h Messaging Limit Tier Badge */}
@@ -1068,6 +1066,11 @@ export const ChannelsPage: React.FC = () => {
                               );
                             })()}
                           </div>
+                          {(channel.healthSyncedAt || channel.health_synced_at) && (
+                            <p className="text-[10px] text-gray-400">
+                              Health checked {formatRelativeTime(channel.healthSyncedAt || channel.health_synced_at)}
+                            </p>
+                          )}
                         </div>
                       )}
 
@@ -1911,6 +1914,12 @@ export const ChannelsPage: React.FC = () => {
                             Carousel · {carouselCards.length} cards
                           </span>
                         )}
+                        {tpl.quality_score && <QualityBadge rating={tpl.quality_score} label="Quality" />}
+                        {templateCategoryChanged(tpl) && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase bg-amber-50 text-amber-700 border border-amber-200">
+                            Category changed
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
@@ -1947,6 +1956,18 @@ export const ChannelsPage: React.FC = () => {
                         />
                       </div>
                     </div>
+
+                    {tpl.status === 'REJECTED' && tpl.rejected_reason && (
+                      <p role="note" className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                        Rejected by Meta: {humanizeEnum(tpl.rejected_reason)}
+                      </p>
+                    )}
+                    {templateCategoryChanged(tpl) && (
+                      <p role="note" className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                        Meta moved this template from {humanizeEnum(tpl.previous_category)} to {humanizeEnum(tpl.category)}.
+                        Marketing messages cost more and have stricter limits.
+                      </p>
+                    )}
 
                     {isExpanded && (
                     <>
@@ -2134,34 +2155,31 @@ export const ChannelsPage: React.FC = () => {
                       <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
                         Phone Number Quality Rating
                       </label>
-                      <div className="pt-0.5">
-                        {channelSettings.metadata.qualityRating ? (
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold ${
-                              channelSettings.metadata.qualityRating === 'GREEN'
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : channelSettings.metadata.qualityRating === 'YELLOW'
-                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                : 'bg-rose-100 text-rose-800 border border-rose-200'
-                            }`}
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                channelSettings.metadata.qualityRating === 'GREEN'
-                                  ? 'bg-emerald-500 animate-pulse'
-                                  : channelSettings.metadata.qualityRating === 'YELLOW'
-                                  ? 'bg-amber-500'
-                                  : 'bg-rose-500'
-                              }`}
-                            />
-                            {channelSettings.metadata.qualityRating === 'GREEN'
-                              ? 'HIGH (Green)'
-                              : channelSettings.metadata.qualityRating === 'YELLOW'
-                              ? 'MEDIUM (Yellow)'
-                              : 'LOW (Red)'}
-                          </span>
+                      <div className="pt-0.5 flex items-center gap-2">
+                        <QualityBadge rating={channelSettings.metadata.qualityRating} />
+                        <span className="text-[11px] text-gray-500">
+                          {{ GREEN: 'High', YELLOW: 'Medium', RED: 'Low' }[
+                            (channelSettings.metadata.qualityRating || '').toUpperCase()
+                          ] || 'Not reported yet'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Number Status */}
+                    <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-1">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                        Number Status
+                      </label>
+                      <div className="pt-0.5 flex items-center gap-2">
+                        {channelSettings.metadata.phoneStatus ? (
+                          <PhoneStatusBadge status={channelSettings.metadata.phoneStatus} />
                         ) : (
-                          <span className="text-xs text-gray-400">Unknown</span>
+                          <span className="text-xs text-gray-400">Unknown. Use Sync to read it from Meta.</span>
+                        )}
+                        {channelSettings.metadata.healthSyncedAt && (
+                          <span className="text-[11px] text-gray-400">
+                            checked {formatRelativeTime(channelSettings.metadata.healthSyncedAt)}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -2320,6 +2338,8 @@ export const ChannelsPage: React.FC = () => {
                       </div>
                     );
                   })()}
+
+                  <ChannelHealthHistory channelId={channelSettings.id} refreshKey={healthRefreshKey} />
 
                   {/* Access Token Security Status */}
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
