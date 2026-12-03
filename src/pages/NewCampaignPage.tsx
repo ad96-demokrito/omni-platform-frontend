@@ -106,13 +106,15 @@ export const NewCampaignPage: React.FC = () => {
           contactsApi.list(2000, 0),
           contactsApi.getTags().catch(() => []),
         ]);
-        setChannels(channelsData);
+        // A disconnected channel cannot send, so it is not offered for new campaigns.
+        const connectedChannels = channelsData.filter((c) => c.status === 'active');
+        setChannels(connectedChannels);
         setFlows(flowsData);
         setContacts(contactsData);
         setAvailableTags(tagsData);
 
-        if (channelsData.length > 0) {
-          const firstCh = channelsData[0];
+        if (connectedChannels.length > 0) {
+          const firstCh = connectedChannels[0];
           setSelectedChannelId(firstCh.id);
         }
 

@@ -99,6 +99,11 @@ export const DocumentationPage: React.FC = () => {
     'faq-6': false,
     'faq-7': false,
     'faq-8': false,
+    'faq-9': false,
+    'faq-10': false,
+    'faq-11': false,
+    'faq-12': false,
+    'faq-13': false,
   });
 
   // Code Tab Language State
@@ -143,9 +148,9 @@ export const DocumentationPage: React.FC = () => {
       title: '2. Channels & Messaging Gateways',
       category: 'channels',
       icon: Radio,
-      summary: '1-Click Meta WhatsApp Embedded Signup, Manual WhatsApp Cloud API, Telegram Bots, Messenger, and Webchat.',
+      summary: '1-Click Meta WhatsApp Embedded Signup, Manual WhatsApp Cloud API, connection checklist and error fixes, disconnecting, Telegram Bots, and Webchat.',
       badge: 'Meta Certified',
-      keywords: ['whatsapp', 'embedded signup', 'facebook login for business', '1-click', 'meta', 'cloud api', 'telegram', 'messenger', 'instagram', 'webchat', 'waba', 'webhook', 'tier'],
+      keywords: ['whatsapp', 'embedded signup', 'facebook login for business', '1-click', 'meta', 'cloud api', 'telegram', 'webchat', 'waba', 'webhook', 'verify token', 'callback url', 'tier', 'prerequisites', 'connection error', 'webhook subscription', 'diagnosis', 'capacity', 'disconnect', 'reconnect'],
     },
     {
       id: 'team-inbox',
@@ -179,9 +184,9 @@ export const DocumentationPage: React.FC = () => {
       title: '6. Campaigns & WhatsApp Templates',
       category: 'campaigns',
       icon: Megaphone,
-      summary: 'Meta HSM template creation, audience segmentation by tags, throttled broadcast scheduling, and read analytics.',
+      summary: 'Contact consent and STOP/START handling, the 24-hour reply window, Meta template review and deletion, audience segmentation, broadcast scheduling, and analytics.',
       badge: 'Broadcast',
-      keywords: ['campaigns', 'broadcast', 'hsm', 'templates', 'segmentation', 'tags', 'meta approval', 'analytics'],
+      keywords: ['campaigns', 'broadcast', 'hsm', 'templates', 'segmentation', 'tags', 'meta approval', 'analytics', 'opt-in', 'opt-out', 'opt in', 'opt out', 'consent', 'stop', 'start', 'unsubscribe', '24-hour window', 'customer care window', 'window closed', 'template status', 'approved', 'rejected', 'delete template'],
     },
     {
       id: 'crm-deals-orders',
@@ -203,12 +208,12 @@ export const DocumentationPage: React.FC = () => {
     },
     {
       id: 'privacy-security',
-      title: '9. Data Privacy & Zero-PII Shield',
+      title: '9. Data Privacy & Security',
       category: 'privacy',
       icon: Shield,
-      summary: 'Zero-PII guarantee, strict tenant isolation, GDPR/CCPA data erasure compliance, and staff privacy boundaries.',
-      badge: 'GDPR / CCPA',
-      keywords: ['privacy', 'zero-pii', 'gdpr', 'ccpa', 'security', 'data deletion', 'isolation', 'compliance'],
+      summary: 'How customer data is kept apart per workspace, strict tenant isolation, Meta data-deletion and deauthorize callbacks, the public privacy, terms and data-deletion pages, and staff privacy boundaries.',
+      badge: 'Privacy',
+      keywords: ['privacy', 'zero-pii', 'gdpr', 'ccpa', 'security', 'data deletion', 'isolation', 'compliance', 'deauthorize', 'confirmation code', 'privacy policy', 'terms of service', 'meta callback', 'remove app'],
     },
     {
       id: 'api-webhooks',
@@ -224,9 +229,9 @@ export const DocumentationPage: React.FC = () => {
       title: '11. FAQ & Troubleshooting Guide',
       category: 'faq',
       icon: HelpCircle,
-      summary: 'Frequently asked questions, common Meta webhook errors, token expiration fixes, and support ticket submission.',
+      summary: 'Frequently asked questions, WhatsApp connection errors, messages that will not send or arrive, STOP requests, and support ticket submission.',
       badge: 'Solutions',
-      keywords: ['faq', 'troubleshooting', 'errors', 'support', 'help', 'meta tokens', 'whatsapp error', 'tickets'],
+      keywords: ['faq', 'troubleshooting', 'errors', 'support', 'help', 'meta tokens', 'whatsapp error', 'tickets', 'webhook subscription', 'no incoming messages', 'stop', 'opt-out', '24-hour window'],
     },
   ];
 
@@ -474,7 +479,7 @@ export const DocumentationPage: React.FC = () => {
             </span>
             <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700/60">
               <Shield className="w-3.5 h-3.5 text-indigo-400" />
-              Zero-PII GDPR Shield Active
+              Per-workspace data isolation
             </span>
           </div>
         </div>
@@ -755,7 +760,7 @@ export const DocumentationPage: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-xl font-bold text-gray-900">Chapter 2: Channels & Messaging Gateways</h2>
-                <p className="text-xs text-gray-500">Connect Meta WhatsApp (1-Click Embedded Signup or Manual Cloud API), Telegram bots, Messenger, and live chat widgets.</p>
+                <p className="text-xs text-gray-500">Connect Meta WhatsApp (1-Click Embedded Signup or Manual Cloud API), Telegram bots, and live chat widgets.</p>
               </div>
             </div>
 
@@ -795,7 +800,7 @@ export const DocumentationPage: React.FC = () => {
                   </div>
                   <p className="font-bold text-gray-900">Click &amp; Authenticate</p>
                   <p className="text-[11px] text-gray-600 leading-relaxed">
-                    On the Channels page, click <strong>"Connect with Facebook / WhatsApp Embedded Signup"</strong>. A secure Meta popup window appears.
+                    On the Channels page, click <strong>"Connect WhatsApp (Meta Signup)"</strong>, then <strong>"Launch Meta Embedded Signup"</strong>. A secure Meta popup window appears.
                   </p>
                 </div>
 
@@ -815,7 +820,7 @@ export const DocumentationPage: React.FC = () => {
                   </div>
                   <p className="font-bold text-gray-900">Automatic Channel Provisioning</p>
                   <p className="text-[11px] text-gray-600 leading-relaxed">
-                    Omni Platform’s backend auto-exchanges the OAuth code for a permanent token, inspects the WABA ID &amp; Phone Number ID, registers the webhook, and activates the channel in seconds!
+                    Omni Platform’s backend exchanges the one-time code for an access token, confirms the WABA ID &amp; Phone Number ID, registers the number, subscribes to its webhooks, and activates the channel. If Meta refuses any required step, no channel is created and you see the reason.
                   </p>
                 </div>
               </div>
@@ -827,15 +832,129 @@ export const DocumentationPage: React.FC = () => {
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     How Embedded Signup Works Behind the Scenes
                   </span>
-                  <span className="text-[10px] text-slate-500 font-mono">Meta Graph API v20.0</span>
+                  <span className="text-[10px] text-slate-500 font-mono">Meta Graph API v26.0</span>
                 </div>
                 <div className="space-y-1.5 text-slate-300">
-                  <p><span className="text-emerald-400 font-bold">1. Frontend:</span> Meta JavaScript SDK dispatches <code>sessionInfoListener</code> containing <code>waba_id</code> and <code>phone_number_id</code> via secure HTML5 <code>postMessage</code>.</p>
-                  <p><span className="text-primary-400 font-bold">2. Token Exchange:</span> Backend calls <code>GET /oauth/access_token</code> with <code>client_id</code>, <code>client_secret</code>, and the OAuth code.</p>
-                  <p><span className="text-indigo-400 font-bold">3. Auto-Discovery:</span> Backend queries Meta <code>debug_token</code> to verify <code>granular_scopes</code> and retrieve verified business name.</p>
-                  <p><span className="text-teal-400 font-bold">4. Cloud Registration:</span> Backend executes <code>POST /&#123;phone_number_id&#125;/register</code> with encryption PIN to activate the number immediately.</p>
+                  <p><span className="text-emerald-400 font-bold">1. Frontend:</span> Meta JavaScript SDK returns a one-time code, and the popup sends <code>waba_id</code> and <code>phone_number_id</code> through a secure HTML5 <code>postMessage</code>.</p>
+                  <p><span className="text-primary-400 font-bold">2. Token Exchange:</span> Backend calls <code>GET /oauth/access_token</code> with <code>client_id</code>, <code>client_secret</code>, and the one-time code. The token is stored encrypted (AES-256-GCM).</p>
+                  <p><span className="text-indigo-400 font-bold">3. Verification:</span> Backend queries Meta <code>debug_token</code> to check which WhatsApp accounts the token can use. If the account ID sent by the browser is not one of them, the token’s own account is used instead.</p>
+                  <p><span className="text-teal-400 font-bold">4. Cloud Registration:</span> Backend executes <code>POST /&#123;phone_number_id&#125;/register</code> with a random six-digit PIN stored encrypted with the channel. A failure here is shown as a warning but does not stop the connection.</p>
+                  <p><span className="text-amber-400 font-bold">5. Webhook Subscription:</span> Backend executes <code>POST /&#123;waba_id&#125;/subscribed_apps</code>. If Meta refuses, onboarding stops and the channel is not created, because a channel that cannot receive messages would look active but stay silent.</p>
                 </div>
               </div>
+            </Card>
+
+            {/* Before you connect: prerequisites */}
+            <Card className="p-6 bg-white border border-gray-200 space-y-4">
+              <div className="flex items-center gap-3 border-b border-gray-100 pb-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">Before You Connect WhatsApp: Checklist</h3>
+                  <p className="text-[11px] text-gray-500">Having these ready avoids most failed connections.</p>
+                </div>
+              </div>
+              <ul className="space-y-2 text-xs text-gray-700 leading-relaxed list-disc list-inside">
+                <li><strong>Your role:</strong> only a workspace <strong>Owner</strong> or <strong>Admin</strong> can connect a WhatsApp number or disconnect a channel.</li>
+                <li><strong>Facebook account:</strong> sign in to the Meta popup with a Facebook account that manages the Meta Business (portfolio) that owns, or will own, the WhatsApp Business Account.</li>
+                <li><strong>Phone number:</strong> use a number that can receive an SMS or voice call for verification. It must not be active in a regular WhatsApp or WhatsApp Business app.</li>
+                <li><strong>Share the account:</strong> when Meta asks which WhatsApp Business Account to share with Omni Platform, keep it selected. If you skip it, messages cannot be sent or received and the connection stops with an error.</li>
+                <li><strong>Pop-ups:</strong> allow pop-ups for this site. The Meta signup opens in a separate window.</li>
+                <li><strong>One number, one workspace:</strong> connect each WhatsApp number to a single workspace. If the same number is connected to several workspaces, its incoming messages reach only one of them.</li>
+                <li><strong>Capacity:</strong> to stay within Meta’s limits for onboarding new businesses, the platform accepts a limited number of new WhatsApp connections per rolling 7 days. If you see <em>"Onboarding capacity reached"</em>, try again later or contact support.</li>
+                <li><strong>Reconnecting:</strong> to refresh an existing number, launch the signup again with the same number. This updates the channel and keeps its contacts and conversations. Do not use Disconnect for this (see below).</li>
+              </ul>
+            </Card>
+
+            {/* Connection errors */}
+            <Card className="p-6 bg-white border border-gray-200 space-y-4">
+              <div className="flex items-center gap-3 border-b border-gray-100 pb-3">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">WhatsApp Connection Errors &amp; What To Do</h3>
+                  <p className="text-[11px] text-gray-500">Messages you may see while connecting, and how to fix them.</p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border border-gray-200 rounded-xl overflow-hidden">
+                  <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+                    <tr>
+                      <th className="p-2.5 w-2/5">Message</th>
+                      <th className="p-2.5">Meaning and fix</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 text-gray-600 text-[11px] align-top">
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">This Meta authorization code was already used or expired</td>
+                      <td className="p-2.5">The one-time code from Meta works once and for a short time. Click <strong>Launch Meta Embedded Signup</strong> again and finish the popup without pausing.</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">Could not determine WhatsApp Business Account (WABA) ID from Meta</td>
+                      <td className="p-2.5">The account was not shared with Omni Platform. Launch again and keep the WhatsApp Business Account selected when Meta asks.</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">Could not determine WhatsApp Phone Number ID from Meta</td>
+                      <td className="p-2.5">No phone number was added or verified in the popup. Add and verify a number, then launch again.</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">Meta refused the webhook subscription for this WhatsApp account … Diagnosis: …</td>
+                      <td className="p-2.5">Meta would not let Omni Platform receive this account’s messages, so no channel was created. The <strong>Diagnosis</strong> part says why (see the list below). Send it to your platform administrator or support.</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">Could not reach Meta to subscribe to WhatsApp webhooks</td>
+                      <td className="p-2.5">A temporary connection problem with Meta. Wait a minute and launch again.</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">Onboarding capacity reached: x/y in the last 7 days</td>
+                      <td className="p-2.5">The platform’s weekly limit for new WhatsApp connections is used up. Try again later or contact support.</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">The number is connected, but Meta did not confirm its registration for the Cloud API</td>
+                      <td className="p-2.5">The channel was saved, but Meta did not confirm the number is ready. If messages do not send, launch the signup again or check the number’s status in WhatsApp Manager.</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2.5 font-medium text-gray-900">Connected, but customer messages never arrive</td>
+                      <td className="p-2.5">With Embedded Signup, launch the signup again to renew the webhook subscription. With a manual setup, check the Callback URL, the verify token, and that the <code>messages</code> field is subscribed (see the manual setup below).</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5 text-[11px] text-gray-700 leading-relaxed">
+                <p className="font-bold text-gray-900 text-xs">Reading the “Diagnosis” line (for platform administrators)</p>
+                <ul className="list-disc list-inside space-y-1">
+                  <li><strong>token valid: false</strong>: the one-time code expired or was already used. Launch the signup again.</li>
+                  <li><strong>issued by a different app</strong>: <code>META_APP_ID</code> and <code>META_APP_SECRET</code> on the server do not belong to the Meta app the signup popup uses.</li>
+                  <li><strong>WhatsApp permissions: none</strong> or <strong>accounts granted: none</strong>: the Embedded Signup configuration (<code>META_EMBEDDED_SIGNUP_CONFIG_ID</code>) does not request the WhatsApp permissions, or the person did not grant the account in the popup.</li>
+                  <li><strong>requested account … is not among them</strong>: the account sent by the browser is not one the token can use. The server then uses the token’s own account, so this only appears if the token has no account at all.</li>
+                  <li><strong>Everything looks correct but Meta still refuses</strong>: while the Meta app is in Development mode, only people with a role on the app (Admin, Developer or Tester under <em>App roles → Roles</em>) can complete the signup. Add the person, or switch the app to Live. The WhatsApp Business Account must also belong to a business the app can access.</li>
+                </ul>
+              </div>
+            </Card>
+
+            {/* Disconnecting */}
+            <Card className="p-6 bg-white border border-red-100 space-y-3">
+              <div className="flex items-center gap-3 border-b border-gray-100 pb-3">
+                <div className="w-9 h-9 rounded-xl bg-red-100 text-red-700 flex items-center justify-center">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">Disconnecting a Channel</h3>
+                  <p className="text-[11px] text-gray-500">Open the channel’s <strong>Settings</strong> and use <strong>Disconnect Channel</strong> (Owner or Admin only).</p>
+                </div>
+              </div>
+              <ul className="space-y-1.5 text-xs text-gray-700 leading-relaxed list-disc list-inside">
+                <li>Omni Platform stops receiving messages for that WhatsApp account. When no other channel in your workspace uses the same WhatsApp Business Account, it also asks Meta to stop sending that account’s webhooks.</li>
+                <li>The channel stays in the list with the status <strong>Disconnected</strong>. Its stored access token is removed, its default flow is unlinked, nothing can be sent through it, and campaigns that use it do not run.</li>
+                <li>The contacts, conversations and campaigns of that channel stay in your workspace, so you can still read the history.</li>
+                <li>To connect again, use <strong>Reconnect with Meta</strong> on the channel card and finish the signup with the same WhatsApp number: the same channel is revived and its history is attached again. A Telegram bot reconnects as a new channel.</li>
+                <li>A number that is disconnected here can be connected in another workspace. A number that is connected in another workspace cannot be connected here until that workspace disconnects it.</li>
+                <li>Your WhatsApp number and Business Account stay in your Meta account and are not deleted. To erase the stored personal data, use the privacy tools in Settings (see Chapter 9).</li>
+              </ul>
             </Card>
 
             {/* Manual Meta Developers Setup & Comparison */}
@@ -861,22 +980,25 @@ export const DocumentationPage: React.FC = () => {
 
                 <div className="p-3 bg-gray-50 rounded-xl space-y-1.5 border border-gray-100">
                   <p className="font-bold text-gray-900">Step 2: Retrieve Credentials</p>
-                  <p>Navigate to <strong>WhatsApp &gt; API Setup</strong> and copy your <code>Phone Number ID</code>, <code>WhatsApp Business Account ID (WABA ID)</code>, and generate a <strong>System User Permanent Access Token</strong> with <code>whatsapp_business_messaging</code> permissions.</p>
+                  <p>Navigate to <strong>WhatsApp &gt; API Setup</strong> and copy your <code>Phone Number ID</code>, <code>WhatsApp Business Account ID (WABA ID)</code>, and generate a <strong>System User Permanent Access Token</strong> with both <code>whatsapp_business_messaging</code> (send and receive messages) and <code>whatsapp_business_management</code> (create, list and delete templates, read number details) permissions.</p>
                 </div>
 
                 <div className="p-3 bg-gray-50 rounded-xl space-y-1.5 border border-gray-100">
                   <p className="font-bold text-gray-900">Step 3: Configure Omni Platform Webhook in Meta</p>
                   <p>In your Meta App Dashboard under WhatsApp &gt; Configuration, configure:</p>
                   <div className="p-2.5 bg-slate-900 text-slate-200 rounded-lg font-mono text-[11px] flex items-center justify-between mt-1">
-                    <span>Callback URL: https://api.yourdomain.com/api/channels/whatsapp/webhook</span>
+                    <span>Callback URL: https://api.yourdomain.com/webhooks/whatsapp</span>
                     <button
-                      onClick={() => handleCopyCode('wa-webhook', 'https://api.yourdomain.com/api/channels/whatsapp/webhook')}
+                      onClick={() => handleCopyCode('wa-webhook', 'https://api.yourdomain.com/webhooks/whatsapp')}
                       className="text-primary-400 hover:text-white"
+                      aria-label="Copy callback URL"
                     >
                       {copiedCodeId === 'wa-webhook' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
                   </div>
-                  <p className="pt-1">Subscribe to <code>messages</code> and <code>message_template_status_update</code> webhook fields.</p>
+                  <p className="pt-1">Replace <code>api.yourdomain.com</code> with your Omni Platform API address. Register this app-level URL without a channel ID; incoming messages are matched to the right channel by the phone number in each event.</p>
+                  <p><strong>Verify token:</strong> enter the value your platform administrator set as <code>WHATSAPP_WEBHOOK_VERIFY_TOKEN</code> on the server. Meta calls the URL once to check it, and saving fails if it does not match.</p>
+                  <p>Subscribe to the <code>messages</code> and <code>message_template_status_update</code> webhook fields. The second one is what shows template approvals and rejections in your workspace.</p>
                 </div>
               </div>
 
@@ -905,12 +1027,12 @@ export const DocumentationPage: React.FC = () => {
                       </tr>
                       <tr>
                         <td className="p-2.5 font-medium text-gray-900">Token Refresh / Expiration</td>
-                        <td className="p-2.5 text-emerald-700 font-semibold">Automatic System User Token</td>
-                        <td className="p-2.5">Requires manual System User setup</td>
+                        <td className="p-2.5 text-emerald-700 font-semibold">Issued by Meta for your business; launch the signup again if access is revoked</td>
+                        <td className="p-2.5">You create, store and rotate the System User token yourself</td>
                       </tr>
                       <tr>
                         <td className="p-2.5 font-medium text-gray-900">Webhook Configuration</td>
-                        <td className="p-2.5 text-emerald-700 font-semibold">Pre-wired &amp; Subscribed</td>
+                        <td className="p-2.5 text-emerald-700 font-semibold">Subscribed automatically (the connection stops if Meta refuses)</td>
                         <td className="p-2.5">Manual URL &amp; Verify Token paste</td>
                       </tr>
                     </tbody>
@@ -920,7 +1042,10 @@ export const DocumentationPage: React.FC = () => {
 
               {/* WhatsApp Quality & Tier Reference */}
               <div className="pt-2 border-t border-gray-100 space-y-2">
-                <h4 className="text-xs font-bold text-gray-900">Meta Messaging Tier Limits &amp; Warmup Schedule</h4>
+                <h4 className="text-xs font-bold text-gray-900">Meta Messaging Tier Limits (Reference)</h4>
+                <p className="text-[11px] text-gray-500">
+                  Meta sets and changes these limits and decides when a number moves up. Treat the figures below as an example, and check the number’s current limit and quality rating in WhatsApp Manager.
+                </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
                   <div className="p-2.5 bg-gray-50 rounded-xl border border-gray-200">
                     <span className="font-bold text-emerald-600 block">Tier 1</span>
@@ -1564,6 +1689,87 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </div>
             </div>
 
+            {/* Consent, STOP / START and opt-out handling */}
+            <Card className="p-6 bg-white border border-gray-200 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">Contact Consent &amp; STOP / START Requests</h3>
+                  <p className="text-xs text-gray-500">Message only people who agreed to hear from you, and stop when they ask.</p>
+                </div>
+                <Badge variant="warning" size="sm">Required by Meta</Badge>
+              </div>
+
+              <div className="space-y-3 text-xs text-gray-700 leading-relaxed">
+                <p>
+                  Every contact has a <strong>WhatsApp permission</strong> status: <strong>Opted in</strong>, <strong>Opted out</strong>, or no record yet. You can see it as a badge in the contact list and in the contact details panel.
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1.5">
+                    <p className="font-bold text-gray-900">When the status changes by itself</p>
+                    <ul className="list-disc list-inside space-y-1 text-[11px] text-gray-600">
+                      <li>A customer who writes to you first is marked <strong>Opted in</strong>, unless a status already exists.</li>
+                      <li>A message that is exactly <code>STOP</code>, <code>STOP ALL</code>, <code>UNSUBSCRIBE</code>, <code>OPT OUT</code>, <code>OPTOUT</code> or <code>CANCEL SUBSCRIPTION</code> marks the contact <strong>Opted out</strong>.</li>
+                      <li>A message that is exactly <code>START</code>, <code>UNSTOP</code>, <code>SUBSCRIBE</code>, <code>OPT IN</code>, <code>OPTIN</code> or <code>RESUME</code> marks the contact <strong>Opted in</strong> again.</li>
+                      <li>Capital letters, and a full stop or exclamation mark at the end, do not matter. A longer sentence that contains the word does not count.</li>
+                    </ul>
+                  </div>
+
+                  <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1.5">
+                    <p className="font-bold text-gray-900">How you record consent</p>
+                    <ul className="list-disc list-inside space-y-1 text-[11px] text-gray-600">
+                      <li>When adding a contact or importing a CSV, tick <em>"These contacts have agreed to receive WhatsApp messages from my business"</em> (single contact: <em>"This contact has agreed…"</em>). Only tick it if you hold that consent.</li>
+                      <li>Open a contact and use <strong>Mark opted in</strong> or <strong>Mark opted out</strong> under <strong>WhatsApp permission</strong>.</li>
+                      <li>An import never overrides someone who has opted out. Only the customer or an agent can change that.</li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                  <strong>In campaigns:</strong> contacts who opted out are skipped and shown as not sent (<em>"contact opted out of messages"</em>). Contacts with no recorded consent are still sent to, but the campaign details page shows a notice with how many recipients have no recorded consent, so you can check before you send. Meta can lower your quality rating or restrict your number if customers report your messages, so keep your own proof of consent.
+                </div>
+              </div>
+            </Card>
+
+            {/* 24-hour customer care window */}
+            <Card className="p-6 bg-white border border-gray-200 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">The 24-Hour Customer Care Window</h3>
+                  <p className="text-xs text-gray-500">WhatsApp rule: free replies only within 24 hours of the customer’s last message.</p>
+                </div>
+              </div>
+              <ul className="space-y-1.5 text-xs text-gray-700 leading-relaxed list-disc list-inside">
+                <li>Each WhatsApp conversation shows the time left in the window next to the contact. Every new message from the customer restarts the 24 hours.</li>
+                <li>After 24 hours the inbox shows <strong>"24-Hour Customer Care Window Expired"</strong> and hides the message box. You can only send an <strong>approved template</strong> to re-engage the customer.</li>
+                <li>The server enforces the same rule. Sending free text or media through the API after the window closes is refused with HTTP <code>422</code> and <code>code: "WINDOW_CLOSED"</code>.</li>
+                <li>Template messages, and therefore campaigns, are not affected by the window.</li>
+                <li>Telegram and Webchat have no such limit.</li>
+              </ul>
+            </Card>
+
+            {/* Template lifecycle */}
+            <Card className="p-6 bg-white border border-gray-200 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">Template Review, Status &amp; Deletion</h3>
+                  <p className="text-xs text-gray-500">Manage templates from the channel’s template list on the Channels page.</p>
+                </div>
+              </div>
+              <ul className="space-y-1.5 text-xs text-gray-700 leading-relaxed list-disc list-inside">
+                <li>New templates go to Meta for review. Only <strong>approved</strong> templates can be sent.</li>
+                <li>When Meta approves, rejects, pauses or disables a template, you see a notice such as <em>"Template … is now approved"</em> and the list refreshes. This needs the <code>message_template_status_update</code> webhook field to be subscribed (Embedded Signup does it for you).</li>
+                <li>Use the trash icon (<em>"Delete template"</em>) to remove a template. This deletes it in every language, and WhatsApp does not allow reusing that name for 30 days. Owner or Admin only.</li>
+                <li>Status changes and deletions are written to your workspace audit log.</li>
+              </ul>
+            </Card>
+
             {/* Interactive WhatsApp Template Preview Simulator */}
             <Card className="p-6 bg-white border border-gray-200 space-y-4">
               <div className="flex items-center justify-between">
@@ -1753,7 +1959,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Shield className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900">Chapter 9: Data Privacy &amp; Zero-PII Shield</h2>
+                <h2 className="text-xl font-bold text-gray-900">Chapter 9: Data Privacy &amp; Security</h2>
                 <p className="text-xs text-gray-500">Strict GDPR/CCPA multi-tenant isolation guaranteeing zero unauthorized data access.</p>
               </div>
             </div>
@@ -1762,20 +1968,63 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Lock className="w-4 h-4 text-emerald-400" />
-                  <h3 className="text-sm font-bold text-white">The Zero-PII Data Privacy Guarantee</h3>
+                  <h3 className="text-sm font-bold text-white">How Customer Data Is Kept Apart</h3>
                 </div>
-                <Badge variant="success" size="sm">Audited &amp; Verified</Badge>
+                <Badge variant="success" size="sm">Per-workspace isolation</Badge>
               </div>
 
               <div className="p-4 bg-slate-800/80 rounded-2xl border border-slate-700 space-y-3 text-xs text-slate-300 leading-relaxed">
                 <p>
-                  Under our core architecture guidelines and strict GDPR constraints:
+                  What the application does to protect your customers' data:
                 </p>
                 <ul className="space-y-1.5 list-disc list-inside text-slate-200">
-                  <li><strong>Zero Platform Impersonation:</strong> Platform administrators (Super Admins, DevOps, Support) can NEVER view conversation transcripts, customer message texts, or customer contact records.</li>
+                  <li><strong>No transcript access in the admin console:</strong> the platform administrators' console shows workspace metadata such as plan, usage counts and support tickets. It has no screen or API for reading conversation transcripts, message texts or contact records.</li>
+                  <li><strong>Encrypted credentials:</strong> channel access tokens are stored encrypted (AES-256-GCM) and are only shown masked in the app.</li>
                   <li><strong>Row Level Tenant Isolation:</strong> Every database query enforces strict <code>tenant_id</code> isolation via JWT authentication claims.</li>
-                  <li><strong>Automated Data Erasure:</strong> Fully compliant with Meta user data deletion protocols with automated callback URLs.</li>
+                  <li><strong>Meta Deletion &amp; Deauthorize Callbacks:</strong> when a person removes Omni Platform in their Facebook settings or asks Meta to delete their data, the platform disables the WhatsApp channels they connected and removes the stored Meta access token. Details are in the next card.</li>
                 </ul>
+              </div>
+            </Card>
+
+            {/* Meta data deletion and deauthorize callbacks */}
+            <Card className="p-6 bg-white border border-gray-200 space-y-4">
+              <div className="flex items-center gap-3 border-b border-gray-100 pb-3">
+                <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                  <Shield className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">When a Person Removes the App or Requests Data Deletion</h3>
+                  <p className="text-[11px] text-gray-500">How Omni Platform answers Meta’s Deauthorize and Data Deletion callbacks.</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 bg-gray-50 rounded-xl border border-gray-100 space-y-1.5">
+                  <p className="font-bold text-gray-900">Deauthorize</p>
+                  <p className="text-[11px] text-gray-600 leading-relaxed">
+                    The person removes Omni Platform from their Facebook <em>Business Integrations</em>. Every WhatsApp channel they connected is set to <strong>disabled</strong> and its stored Meta access token is removed. They can reconnect any time by launching the signup again.
+                  </p>
+                </div>
+                <div className="p-3.5 bg-gray-50 rounded-xl border border-gray-100 space-y-1.5">
+                  <p className="font-bold text-gray-900">Data Deletion Request</p>
+                  <p className="text-[11px] text-gray-600 leading-relaxed">
+                    The person asks Meta to delete the data an app holds about them. The same channels are disabled and the stored Meta user ID is removed as well. Meta receives a <strong>confirmation code</strong> and a status link.
+                  </p>
+                </div>
+              </div>
+
+              <ul className="space-y-1.5 text-xs text-gray-700 leading-relaxed list-disc list-inside">
+                <li><strong>Check a request:</strong> open the public <Link to="/data-deletion" className="text-primary-600 underline">Data Deletion</Link> page and enter the confirmation code (it looks like <code>DEL-OMNI-</code> followed by letters and numbers). The page shows whether the request is completed and how many channels were disabled.</li>
+                <li><strong>Customer conversations are not removed by these callbacks.</strong> They belong to your workspace, not to the Facebook user who connected the number. To export or erase one customer’s data, use the GDPR tool in <strong>Settings</strong> (it works by Contact ID), or contact support.</li>
+                <li><strong>Audit trail:</strong> each affected workspace gets an audit-log entry (<code>meta.deauthorize</code> or <code>meta.data_deletion</code>) with the confirmation code.</li>
+                <li><strong>Public pages:</strong> <Link to="/privacy" className="text-primary-600 underline">Privacy Policy</Link>, <Link to="/terms" className="text-primary-600 underline">Terms of Service</Link> and <Link to="/data-deletion" className="text-primary-600 underline">Data Deletion</Link> are available without signing in.</li>
+              </ul>
+
+              <div className="p-3.5 bg-slate-900 text-slate-200 rounded-2xl space-y-1.5 font-mono text-[11px]">
+                <p className="text-slate-400 font-sans font-semibold text-xs">For platform administrators: URLs to enter in the Meta app (Settings &rarr; Basic)</p>
+                <p>Deauthorize Callback URL: https://api.yourdomain.com/webhooks/meta/deauthorize</p>
+                <p>Data Deletion Request URL: https://api.yourdomain.com/webhooks/meta/data-deletion</p>
+                <p className="font-sans text-slate-400 text-[11px]">Both check Meta’s signature using <code>META_APP_SECRET</code>, and set <code>PUBLIC_APP_URL</code> so the status link points to your app.</p>
               </div>
             </Card>
           </section>
@@ -1991,19 +2240,19 @@ echo $response;`}
                   id: 'faq-2',
                   question: 'How do I increase my Meta WhatsApp Tier limit from 1K to 10K/100K messages per day?',
                   answer:
-                    'Meta automatically upgrades your tier when you send at least 50% of your current tier limit to unique recipients within a rolling 7-day period while maintaining a High Quality Rating (Green). Avoid spam reports to preserve quality.',
+                    'Meta raises a number’s limit automatically as you send more to unique recipients while keeping a good quality rating (green). Meta decides the exact thresholds and may change them, so check the number’s current limit and quality rating in WhatsApp Manager. Only message people who agreed to hear from you; customer reports and blocks lower the rating.',
                 },
                 {
                   id: 'faq-3',
                   question: 'Can Platform SuperAdmins or Developers see my customer conversations?',
                   answer:
-                    'No. Under our Zero-PII Data Privacy Guarantee, platform operators only see workspace metadata (tenant name, plan, quotas, error rates). Conversation transcripts, customer names, and message contents are strictly encrypted and accessible only to your workspace agents.',
+                    'The platform admin console is built to show workspace metadata only (workspace name, plan, usage counts and support tickets). It has no screen for reading your conversations or message text, and your workspace data is separated per workspace. Channel access tokens are stored encrypted. Operators who run the servers have technical access to the databases, so see the Privacy Policy for what is stored and how it is protected.',
                 },
                 {
                   id: 'faq-4',
                   question: 'How do I test billing and plan upgrades without real credit cards?',
                   answer:
-                    'Go to Settings > Usage & Plans, select any tier (Starter, Pro, Enterprise), and choose "Instant Sandbox". The system will execute an immediate simulated checkout, activate your elevated resource quotas, and generate a test invoice.',
+                    'Production uses real Stripe or Razorpay checkout, so a paid upgrade needs a real payment method; there is no simulated payment in production. For testing, ask your administrator for a non-production environment with the billing sandbox turned on (BILLING_SANDBOX=true, refused in production), where checkouts are simulated and no card is charged.',
                 },
                 {
                   id: 'faq-5',
@@ -2028,6 +2277,36 @@ echo $response;`}
                   question: 'Can I restrict which websites are allowed to embed my Live Webchat widget?',
                   answer:
                     'Yes. When configuring or editing your Webchat channel, enter your authorized domain origins (e.g., https://mycompany.com, https://store.mycompany.com) in the "Allowed Domains" field. The widget script will verify the requesting hostname and refuse to load on unauthorized third-party websites to protect your account and message quota.',
+                },
+                {
+                  id: 'faq-9',
+                  question: 'Connecting WhatsApp fails with "Meta refused the webhook subscription". What now?',
+                  answer:
+                    'No channel is created, because without that subscription Omni Platform would never receive your customers’ messages. Read the "Diagnosis" part of the message: it says whether the Meta token is valid, which app issued it, and which WhatsApp accounts it can use. Make sure you keep the WhatsApp Business Account selected in the Meta popup and that you use the Facebook account that manages that business. If the platform’s Meta app is still in Development mode, only people with a role on the app can connect. Send the full message to your platform administrator or support if it keeps happening. See "WhatsApp Connection Errors & What To Do" in Chapter 2.',
+                },
+                {
+                  id: 'faq-10',
+                  question: 'Why can I not type a reply to a WhatsApp customer?',
+                  answer:
+                    'WhatsApp only allows free-text and media replies within 24 hours of the customer’s last message. After that the inbox shows "24-Hour Customer Care Window Expired" and you can only send an approved template. When the customer writes again, the window reopens. Telegram and Webchat conversations have no such limit.',
+                },
+                {
+                  id: 'faq-11',
+                  question: 'A customer replied STOP. What happens?',
+                  answer:
+                    'The contact is marked "Opted out" automatically. Campaigns skip opted-out contacts and show them as not sent. If the customer later sends START, they are opted in again. Agents can also change a contact’s permission manually in the contact details panel under "WhatsApp permission". Send no promotional messages to someone who opted out.',
+                },
+                {
+                  id: 'faq-12',
+                  question: 'I connected WhatsApp, but customer messages do not show up in the inbox.',
+                  answer:
+                    'With Embedded Signup, launch the signup again with the same number to renew the webhook subscription; this keeps your contacts and conversations. With a manual setup, check that the Callback URL is https://<your API address>/webhooks/whatsapp, that the verify token matches what your administrator configured, and that the "messages" field is subscribed. A number can be connected in only one workspace at a time; if another workspace has it, connecting it here is refused with a message saying so.',
+                },
+                {
+                  id: 'faq-13',
+                  question: 'What happens to my data if I disconnect a WhatsApp channel?',
+                  answer:
+                    'The channel is kept with the status "Disconnected": its access token is removed and nothing can be sent or received through it, but its contacts, conversations and campaigns stay in your workspace. Reconnect with Meta using the same number to revive the channel and attach its history again. Your WhatsApp number and Business Account stay in your Meta account. To erase personal data, use the privacy tools in Settings.',
                 },
               ].map((faq) => (
                 <Card

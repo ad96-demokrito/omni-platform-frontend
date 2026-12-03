@@ -30,7 +30,8 @@ export interface AuthResponse {
 
 // Channel
 export type ChannelType = 'whatsapp' | 'telegram' | 'instagram' | 'messenger' | 'webchat';
-export type ChannelStatus = 'active' | 'inactive' | 'error';
+/** 'disconnected': the workspace disconnected it (history kept, no token); 'disabled': Meta revoked access. */
+export type ChannelStatus = 'active' | 'inactive' | 'error' | 'disconnected' | 'disabled';
 
 export interface Channel {
   id: string;

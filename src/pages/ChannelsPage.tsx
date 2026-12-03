@@ -67,6 +67,16 @@ declare global {
   }
 }
 
+/** Origins Meta's Embedded Signup popup posts its WA_EMBEDDED_SIGNUP message from (exact match, not a substring). */
+const META_SIGNUP_ORIGINS = new Set([
+  'https://www.facebook.com',
+  'https://web.facebook.com',
+  'https://business.facebook.com',
+]);
+
+/** How long to wait after FB.login returns for the popup's signup message before saving the channel. */
+const SIGNUP_MESSAGE_GRACE_MS = 1500;
+
 export const ChannelsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'messaging' | 'webchat'>('messaging');
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -318,13 +328,7 @@ export const ChannelsPage: React.FC = () => {
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       // Allow only facebook origin events
-      if (
-        typeof event.origin === 'string' &&
-        !event.origin.includes('facebook.com') &&
-        !event.origin.includes('meta.com')
-      ) {
-        return;
-      }
+      if (!META_SIGNUP_ORIGINS.has(event.origin)) return;
 
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
@@ -334,7 +338,6 @@ export const ChannelsPage: React.FC = () => {
             data.event === 'FINISH' ||
             data.event === 'finish')
         ) {
-          console.log('[Meta Embedded Signup] postMessage event:', data);
           const signupData = data.data || data;
           const phoneId = signupData.phone_number_id || signupData.phoneNumberId;
           const wabaId = signupData.waba_id || signupData.wabaId;
@@ -383,18 +386,17 @@ export const ChannelsPage: React.FC = () => {
       window.FB.login(
         (response: any) => {
           setIsLaunchingFb(false);
-          console.log('[Meta FB.login response]:', response);
 
+          // The response carries the one-time authorization code, so it is never logged.
           if (response?.authResponse?.code) {
             const authCode = response.authResponse.code;
             setEmbeddedForm((prev) => ({
               ...prev,
               code: authCode,
             }));
-            // Automatically complete onboarding and save the channel without requiring a button click!
-            autoConnectWhatsApp(authCode);
-          } else {
-            console.warn('[Meta FB.login] User did not complete login or cancelled:', response);
+            // The popup's WA_EMBEDDED_SIGNUP message (WhatsApp account and number ids) can arrive just after this
+            // callback, so give it a moment before saving; the server falls back to the token if it never comes.
+            window.setTimeout(() => autoConnectWhatsApp(authCode), SIGNUP_MESSAGE_GRACE_MS);
           }
         },
         {
@@ -505,7 +507,17 @@ export const ChannelsPage: React.FC = () => {
     setIsDisconnecting(true);
     try {
       await channelsApi.delete(channelToDisconnect.id);
-      setChannels((prev) => prev.filter((c) => c.id !== channelToDisconnect.id));
+      // WhatsApp and Telegram channels stay listed as "disconnected" (their history is kept); others are removed.
+      const keepsHistory = channelToDisconnect.type === 'whatsapp' || channelToDisconnect.type === 'telegram';
+      setChannels((prev) =>
+        keepsHistory
+          ? prev.map((c) =>
+              c.id === channelToDisconnect.id
+                ? { ...c, status: 'disconnected' as const, defaultFlowId: null, default_flow_id: null }
+                : c
+            )
+          : prev.filter((c) => c.id !== channelToDisconnect.id)
+      );
       const name = channelToDisconnect.displayName || channelToDisconnect.display_name || 'Channel';
       showToast(`Disconnected "${name}" successfully`, 'success');
       setIsDisconnectModalOpen(false);
@@ -968,8 +980,13 @@ export const ChannelsPage: React.FC = () => {
                           </div>
                         </div>
 
-                        <Badge variant={channel.status === 'active' ? 'success' : 'danger'} size="sm">
-                          {channel.status}
+                        <Badge
+                          variant={
+                            channel.status === 'active' ? 'success' : channel.status === 'disconnected' ? 'warning' : 'danger'
+                          }
+                          size="sm"
+                        >
+                          {channel.status === 'disconnected' ? 'Disconnected' : channel.status}
                         </Badge>
                       </div>
 
@@ -1066,7 +1083,15 @@ export const ChannelsPage: React.FC = () => {
                         </div>
                       )}
 
+                      {channel.status === 'disconnected' && (
+                        <p className="pt-2 border-t border-gray-100 text-[11px] text-amber-800 leading-relaxed">
+                          Not connected. New messages are not received and nothing can be sent, but this channel's
+                          contacts and conversations are still in your inbox.
+                        </p>
+                      )}
+
                       {/* Default Flow Assignment */}
+                      {channel.status !== 'disconnected' && (
                       <div className="pt-2 border-t border-gray-100 space-y-1.5">
                         <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider flex items-center gap-1">
                           <Workflow className="w-3 h-3 text-primary-600" />
@@ -1087,9 +1112,25 @@ export const ChannelsPage: React.FC = () => {
                             ))}
                         </select>
                       </div>
+                      )}
                     </div>
 
                     {/* Action Buttons */}
+                    {channel.status === 'disconnected' ? (
+                      <div className="pt-3 border-t border-gray-100">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="w-full text-xs justify-center"
+                          onClick={() =>
+                            channel.type === 'telegram' ? setIsManualModalOpen(true) : setIsEmbeddedModalOpen(true)
+                          }
+                          icon={<RefreshCw className="w-3.5 h-3.5 shrink-0" />}
+                        >
+                          {channel.type === 'telegram' ? 'Reconnect with a bot token' : 'Reconnect with Meta'}
+                        </Button>
+                      </div>
+                    ) : (
                     <div className="grid grid-cols-2 gap-2 pt-3 border-t border-gray-100">
                       <Button
                         variant="outline"
@@ -1138,6 +1179,7 @@ export const ChannelsPage: React.FC = () => {
                         Disconnect
                       </Button>
                     </div>
+                    )}
                   </Card>
                 ))
             )}
@@ -2412,13 +2454,16 @@ export const ChannelsPage: React.FC = () => {
             </div>
             <ul className="list-disc pl-5 space-y-1 text-amber-800 text-[11px]">
               <li>Omni Platform will immediately stop receiving incoming messages on this channel.</li>
-              <li>The default automation flow will be unlinked automatically.</li>
-              <li>Historical message logs and past conversations will remain safely archived.</li>
+              <li>Nothing can be sent through it, and campaigns using it will not run.</li>
+              <li>The saved access token is removed and the default automation flow is unlinked.</li>
+              <li>Contacts, conversations and campaigns of this channel stay in your workspace.</li>
             </ul>
           </div>
 
           <p className="text-xs text-gray-600">
-            You can reconnect this {channelToDisconnect?.type} channel at any time in the future.
+            {channelToDisconnect?.type === 'whatsapp'
+              ? 'You can reconnect the same WhatsApp number later with Meta signup and its history is reattached.'
+              : 'You can connect a bot again later; a new connection starts as a new channel.'}
           </p>
 
           <div className="flex justify-end gap-2 pt-2">

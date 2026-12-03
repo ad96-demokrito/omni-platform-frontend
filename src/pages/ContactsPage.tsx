@@ -158,9 +158,11 @@ export const ContactsPage: React.FC = () => {
       setChannels(channelsData);
       setAvailableTags(tagsData);
 
-      if (channelsData.length > 0) {
-        if (!newContactChannelId) setNewContactChannelId(channelsData[0].id);
-        if (!importChannelId) setImportChannelId(channelsData[0].id);
+      // New contacts can only be added to a connected channel (a disconnected one keeps its history only).
+      const connected = channelsData.filter((c) => c.status === 'active');
+      if (connected.length > 0) {
+        if (!newContactChannelId) setNewContactChannelId(connected[0].id);
+        if (!importChannelId) setImportChannelId(connected[0].id);
       }
     } catch (err) {
       showToast('Failed to load contacts data', 'error');
@@ -1237,7 +1239,7 @@ export const ContactsPage: React.FC = () => {
                 className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white"
                 required
               >
-                {channels.map((c) => (
+                {channels.filter((c) => c.status === 'active').map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.displayName || c.externalId || c.type} ({c.type})
                   </option>
@@ -1476,7 +1478,7 @@ export const ContactsPage: React.FC = () => {
               onChange={(e) => setNewContactChannelId(e.target.value)}
               className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white"
             >
-              {channels.map((c) => (
+              {channels.filter((c) => c.status === 'active').map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.displayName || c.type} ({c.type})
                 </option>
