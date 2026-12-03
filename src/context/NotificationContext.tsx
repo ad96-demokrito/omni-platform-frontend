@@ -34,6 +34,8 @@ interface NotificationContextType {
 
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
+const EMPTY_NOTIFICATIONS: AppNotification[] = [];
+
 // Web Audio API synthesized chime sound — zero external assets required
 function playNotificationChime() {
   try {
@@ -103,30 +105,58 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return 'default';
   });
 
-  // Storage key scoped to current user tenant
-  const storageKey = user?.tenantId ? `omni_notifications_${user.tenantId}` : 'omni_notifications_default';
+  // Notifications are stored per tenant AND user. This provider is mounted before anyone logs in and stays
+  // mounted across logout/login, so the list must be tied to the key it was loaded for: otherwise the previous
+  // account's notifications stay on screen and get written into the next account's storage.
+  const storageKey = user?.tenantId && user.id ? `omni_notifications_${user.tenantId}_${user.id}` : null;
+  const storageKeyRef = useRef<string | null>(storageKey);
+  storageKeyRef.current = storageKey;
 
-  const [notifications, setNotifications] = useState<AppNotification[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return [];
+  const [store, setStore] = useState<{ key: string | null; items: AppNotification[] }>({
+    key: null,
+    items: [],
   });
 
-  // Persist notifications on change
+  // Only ever expose items that belong to the current account, even for the render before the reload below runs.
+  const notifications = store.key !== null && store.key === storageKey ? store.items : EMPTY_NOTIFICATIONS;
+
+  const setNotifications = useCallback((update: (prev: AppNotification[]) => AppNotification[]) => {
+    setStore((prev) => {
+      if (prev.key === null || prev.key !== storageKeyRef.current) return prev;
+      return { key: prev.key, items: update(prev.items) };
+    });
+  }, []);
+
+  // Load this account's saved notifications when the account changes; drop everything on logout.
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(notifications.slice(0, 50)));
-      } catch {
-        // ignore
-      }
+    if (!storageKey) {
+      setStore({ key: null, items: [] });
+      return;
     }
-  }, [notifications, storageKey]);
+    let items: AppNotification[] = [];
+    try {
+      // Lists saved by older versions were keyed by tenant only (or a shared "default"); they can hold another
+      // account's customer message previews, so remove them instead of adopting them.
+      localStorage.removeItem('omni_notifications_default');
+      if (user?.tenantId) localStorage.removeItem(`omni_notifications_${user.tenantId}`);
+      const saved = localStorage.getItem(storageKey);
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) items = parsed as AppNotification[];
+    } catch {
+      // Corrupt or unavailable storage: start with an empty list.
+    }
+    setStore({ key: storageKey, items });
+  }, [storageKey]);
+
+  // Persist only items that were loaded for the current key, never another account's list.
+  useEffect(() => {
+    if (!storageKey || store.key !== storageKey) return;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(store.items.slice(0, 50)));
+    } catch {
+      // Storage full or blocked: notifications just won't survive a reload.
+    }
+  }, [store, storageKey]);
 
   // Sync WebSocket connection with user state
   useEffect(() => {
@@ -266,8 +296,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // Clear all notifications
   const clearAll = useCallback(() => {
-    setNotifications([]);
-  }, []);
+    setNotifications(() => []);
+  }, [setNotifications]);
 
   // Delete one notification
   const deleteNotification = useCallback((id: string) => {

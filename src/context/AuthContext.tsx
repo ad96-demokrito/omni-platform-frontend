@@ -106,6 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: (response.role as any) || payload?.role || 'owner',
       };
 
+      // connect() keeps an already-open socket, so drop any left over from a previous account first.
+      realtimeClient.disconnect();
       setUser(baseUser);
       setTokenState(response.token);
       apiClient.setToken(response.token);
@@ -138,6 +140,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: (response.role as any) || payload?.role || 'owner',
       };
 
+      realtimeClient.disconnect();
       setUser(baseUser);
       setTokenState(response.token);
       apiClient.setToken(response.token);
