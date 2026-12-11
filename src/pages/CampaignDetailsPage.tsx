@@ -41,6 +41,7 @@ import { useToast } from '../context/ToastContext';
 import { useDialog } from '../context/DialogContext';
 import { useAuth } from '../context/AuthContext';
 import { downloadBlob } from '../utils/download';
+import { channelLabel } from '../utils/channel-label';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -307,6 +308,13 @@ export const CampaignDetailsPage: React.FC = () => {
   // as "nothing was sent". These labels describe what a drip is actually doing.
   const isDrip = campaign.type === 'drip';
 
+  const campaignChannelId = campaign.channel_id || campaign.channelId;
+  const campaignChannelLabel = channelLabel({
+    id: campaignChannelId,
+    type: campaign.channel_type || campaign.channelType,
+    name: campaign.channel_display_name || campaign.channelDisplayName || campaignChannelId,
+  });
+
   return (
     <div className="space-y-6 pb-12">
       {/* Top Header & Breadcrumb */}
@@ -355,7 +363,7 @@ export const CampaignDetailsPage: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <Radio className="w-3.5 h-3.5 text-emerald-500" />
                 <span>
-                  Channel: <strong>{campaign.channel_display_name || campaign.channelDisplayName || campaign.channel_id}</strong>
+                  Channel: <strong>{campaignChannelLabel}</strong>
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -778,7 +786,7 @@ export const CampaignDetailsPage: React.FC = () => {
               <div>
                 <span className="text-gray-400 block mb-0.5">Dispatch Channel</span>
                 <span className="font-semibold text-gray-800">
-                  {campaign.channel_display_name || campaign.channelDisplayName || campaign.channel_id}
+                  {campaignChannelLabel}
                 </span>
               </div>
 

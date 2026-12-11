@@ -78,6 +78,7 @@ import { formatDateTime, formatRelativeTime, cn } from '../lib/utils';
 import { WhatsAppTemplateCard } from '../components/chat/WhatsAppTemplateCard';
 import { registerDynamicTemplates } from '../utils/whatsapp-templates';
 import { MEDIA_ACCEPT, validateMediaFile } from '../utils/media-limits';
+import { channelLabel } from '../utils/channel-label';
 import { TemplateMediaUploader, TemplateMediaValue } from '../components/common/TemplateMediaUploader';
 import { CarouselSendEditor } from '../components/common/CarouselSendEditor';
 import {
@@ -85,6 +86,12 @@ import {
   getCarouselComponent,
   validateSendCards,
 } from '../utils/carousel-template';
+
+/** Channel name for a conversation; webchat gets its short widget code, e.g. "Website Live Chat (ad96)". */
+const conversationChannelLabel = (
+  conv: Pick<Conversation, 'channelId' | 'channelType' | 'channelDisplayName'>
+): string =>
+  channelLabel({ id: conv.channelId, type: conv.channelType, name: conv.channelDisplayName });
 
 export const InboxPage: React.FC = () => {
   const { user } = useAuth();
@@ -1039,6 +1046,15 @@ export const InboxPage: React.FC = () => {
       if (typingStopTimerRef.current) clearTimeout(typingStopTimerRef.current);
     };
   }, []);
+  // Webchat visitors see blue ticks once an agent has their conversation open. Cosmetic, so failures are ignored.
+  // The server's "read" event updates `messages`, which ends the loop; a message that is already read is skipped.
+  useEffect(() => {
+    if (!selectedConvId || !canWorkConversations || activeConversation?.channelType !== 'webchat') return;
+    if (document.hidden) return;
+    const hasUnreadFromVisitor = messages.some((m) => m.direction === 'inbound' && m.status !== 'read');
+    if (hasUnreadFromVisitor) conversationsApi.markRead(selectedConvId).catch(() => {});
+  }, [selectedConvId, messages, canWorkConversations, activeConversation?.channelType]);
+
   const notifyAgentTyping = (text: string) => {
     if (!selectedConvId || !canWorkConversations || activeConversation?.channelType !== 'webchat') return;
     const conversationId = selectedConvId;
@@ -1155,9 +1171,9 @@ export const InboxPage: React.FC = () => {
                 <div className="flex items-center gap-2 text-xs text-gray-600">
                   <Radio className="w-3.5 h-3.5 text-gray-400" />
                   <span className="capitalize">{activeConversation.channelType}</span>
-                  {activeConversation.channelDisplayName && (
-                    <span className="truncate" title={activeConversation.channelDisplayName}>
-                      · {activeConversation.channelDisplayName}
+                  {(activeConversation.channelDisplayName || activeConversation.channelType === 'webchat') && (
+                    <span className="truncate" title={conversationChannelLabel(activeConversation)}>
+                      · {conversationChannelLabel(activeConversation)}
                     </span>
                   )}
                 </div>
@@ -1852,9 +1868,9 @@ export const InboxPage: React.FC = () => {
                           {conv.handoffPriority}
                         </span>
                       )}
-                      {conv.channelDisplayName && (
+                      {(conv.channelDisplayName || conv.channelType === 'webchat') && (
                         <span
-                          title={conv.channelDisplayName}
+                          title={conversationChannelLabel(conv)}
                           className={cn(
                             'text-[10px] truncate',
                             conv.channelType === 'webchat'
@@ -1862,7 +1878,7 @@ export const InboxPage: React.FC = () => {
                               : 'text-gray-400'
                           )}
                         >
-                          {conv.channelDisplayName}
+                          {conversationChannelLabel(conv)}
                         </span>
                       )}
                     </div>
@@ -1927,10 +1943,9 @@ export const InboxPage: React.FC = () => {
                       {activeConversation.channelType === 'webchat' ? (
                         <span
                           className="block max-w-[180px] sm:max-w-[280px] truncate"
-                          title={activeConversation.channelDisplayName || 'Live Webchat'}
+                          title={conversationChannelLabel(activeConversation)}
                         >
-                          Live Webchat
-                          {activeConversation.channelDisplayName && ` · ${activeConversation.channelDisplayName}`}
+                          {conversationChannelLabel(activeConversation)}
                         </span>
                       ) : (
                         activeConversation.channelType

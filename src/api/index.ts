@@ -281,6 +281,10 @@ export const conversationsApi = {
   /** Counts for the sidebar badge. */
   getSummary: () => apiClient.get<ConversationCounts>('/conversations/summary'),
 
+  /** An agent has the conversation open: webchat visitors see their messages as read (blue ticks). */
+  markRead: (conversationId: string) =>
+    apiClient.post<{ updated: number } | undefined>(`/conversations/${conversationId}/read`, {}),
+
   /** The agent started/stopped typing; webchat visitors see an "agent is typing" bubble. */
   sendTyping: (conversationId: string, isTyping: boolean) =>
     apiClient.post<{ success: boolean }>(`/conversations/${conversationId}/typing`, { isTyping }),
@@ -864,6 +868,17 @@ export const webchatVisitorApi = {
       headers: { Authorization: `Bearer ${token}` },
       skipAuthRedirect: true,
     }),
+
+  /** Tells the server the agent's messages arrived ("delivered") or are on screen ("read"): the agent's ticks. */
+  sendReceipt: (token: string, status: 'delivered' | 'read') =>
+    apiClient.post<{ updated: number }>(
+      '/webchat/receipts',
+      { status },
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        skipAuthRedirect: true,
+      }
+    ),
 
   sendTyping: (token: string, isTyping: boolean) =>
     apiClient.post<{ success: boolean }>(

@@ -318,7 +318,8 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
                     agentFirstName: typeof next.agentFirstName === 'string' ? next.agentFirstName : null,
                   });
                 }
-              } else if (data.event === 'conversation:status') {
+              } else if (data.event === 'conversation:status' || data.event === 'message:status') {
+                // `message:status` is what the server sends when an agent reads the visitor's messages.
                 if (data.data?.messageId && data.data?.status) {
                   setMessages((prev) =>
                     prev.map((m) =>
@@ -358,6 +359,34 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
     };
   }, [token, session, isOpen, soundEnabled, mode]);
+
+  // Tell the server the agent's messages arrived ("delivered") and are on screen ("read") so the agent's Inbox can
+  // show double ticks. The local statuses are updated on success, which ends the effect; a failure is ignored.
+  useEffect(() => {
+    if (!token || previewConfig) return;
+    const outbound = messages.filter((m) => m.direction === 'outbound' && m.status !== 'failed');
+    const onScreen = isOpen && !document.hidden;
+    const wanted: 'delivered' | 'read' | null =
+      onScreen && outbound.some((m) => m.status !== 'read')
+        ? 'read'
+        : outbound.some((m) => !m.status || m.status === 'sent')
+          ? 'delivered'
+          : null;
+    if (!wanted) return;
+
+    webchatVisitorApi
+      .sendReceipt(token, wanted)
+      .then(() =>
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.direction === 'outbound' && m.status !== 'failed' && (wanted === 'read' || !m.status || m.status === 'sent')
+              ? { ...m, status: wanted }
+              : m
+          )
+        )
+      )
+      .catch(() => {});
+  }, [messages, token, isOpen, previewConfig]);
 
   // --------------------------------------------------------------------------
   // 4. Auto-Scroll to Bottom on Message Updates

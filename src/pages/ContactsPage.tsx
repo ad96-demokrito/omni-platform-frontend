@@ -31,6 +31,7 @@ import type { Contact, Deal, Channel, SpreadsheetPreview, ColumnMapping } from '
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { downloadBlob } from '../utils/download';
+import { channelDisplayLabel, pickDefaultChannel } from '../utils/channel-label';
 import { useDialog } from '../context/DialogContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
@@ -159,10 +160,10 @@ export const ContactsPage: React.FC = () => {
       setAvailableTags(tagsData);
 
       // New contacts can only be added to a connected channel (a disconnected one keeps its history only).
-      const connected = channelsData.filter((c) => c.status === 'active');
-      if (connected.length > 0) {
-        if (!newContactChannelId) setNewContactChannelId(connected[0].id);
-        if (!importChannelId) setImportChannelId(connected[0].id);
+      const defaultChannel = pickDefaultChannel(channelsData);
+      if (defaultChannel) {
+        if (!newContactChannelId) setNewContactChannelId(defaultChannel.id);
+        if (!importChannelId) setImportChannelId(defaultChannel.id);
       }
     } catch (err) {
       showToast('Failed to load contacts data', 'error');
@@ -372,7 +373,7 @@ export const ContactsPage: React.FC = () => {
     if (selectedTagFilter !== 'all') filterDescriptions.push(`Tag: #${selectedTagFilter}`);
     if (channelFilter !== 'all') {
       const ch = channels.find((c) => c.id === channelFilter);
-      filterDescriptions.push(`Channel: ${ch?.displayName || ch?.type || channelFilter}`);
+      filterDescriptions.push(`Channel: ${ch ? channelDisplayLabel(ch) : channelFilter}`);
     }
     if (searchQuery.trim()) filterDescriptions.push(`Search: "${searchQuery.trim()}"`);
 
@@ -670,7 +671,7 @@ export const ContactsPage: React.FC = () => {
                     : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                 )}
               >
-                {ch.displayName || ch.type}
+                {channelDisplayLabel(ch)}
               </button>
             ))}
           </div>
@@ -1241,7 +1242,7 @@ export const ContactsPage: React.FC = () => {
               >
                 {channels.filter((c) => c.status === 'active').map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.displayName || c.externalId || c.type} ({c.type})
+                    {channelDisplayLabel(c)} ({c.type})
                   </option>
                 ))}
               </select>
@@ -1480,7 +1481,7 @@ export const ContactsPage: React.FC = () => {
             >
               {channels.filter((c) => c.status === 'active').map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.displayName || c.type} ({c.type})
+                  {channelDisplayLabel(c)} ({c.type})
                 </option>
               ))}
             </select>

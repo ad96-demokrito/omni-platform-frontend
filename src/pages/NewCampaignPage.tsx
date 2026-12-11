@@ -56,6 +56,7 @@ import {
   findTemplateByName,
 } from '../utils/whatsapp-templates';
 import { cn } from '../lib/utils';
+import { channelDisplayLabel, pickDefaultChannel } from '../utils/channel-label';
 
 export const NewCampaignPage: React.FC = () => {
   const navigate = useNavigate();
@@ -115,10 +116,8 @@ export const NewCampaignPage: React.FC = () => {
         setContacts(contactsData);
         setAvailableTags(tagsData);
 
-        if (connectedChannels.length > 0) {
-          const firstCh = connectedChannels[0];
-          setSelectedChannelId(firstCh.id);
-        }
+        const defaultChannel = pickDefaultChannel(connectedChannels);
+        if (defaultChannel) setSelectedChannelId(defaultChannel.id);
 
         const publishedFlow = flowsData.find((f) => f.status === 'published') || flowsData[0];
         if (publishedFlow) {
@@ -561,7 +560,7 @@ export const NewCampaignPage: React.FC = () => {
                   const badStatus = isWa && phoneStatusIsBad(c.phoneStatus || c.phone_status);
                   return (
                     <option key={c.id} value={c.id}>
-                      {c.displayName || c.externalId || c.type} ({c.type}){tInfo ? ` • ${tInfo.shortLabel}` : ''}
+                      {channelDisplayLabel(c)} ({c.type}){tInfo ? ` • ${tInfo.shortLabel}` : ''}
                       {quality ? ` • Quality ${quality}` : ''}
                       {badStatus ? ` • ${c.phoneStatus || c.phone_status}` : ''}
                     </option>
@@ -1262,7 +1261,7 @@ export const NewCampaignPage: React.FC = () => {
                     <h4 className="text-xs font-bold flex items-center gap-1.5">
                       <span>WhatsApp 24h Messaging Tier Capacity</span>
                       <span className="font-normal text-[11px] opacity-75">
-                        ({selectedChannel?.displayName || 'Channel'})
+                        ({selectedChannel ? channelDisplayLabel(selectedChannel) : 'Channel'})
                       </span>
                     </h4>
                     <p className="text-[11px] opacity-75">
