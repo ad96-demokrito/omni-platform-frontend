@@ -50,6 +50,7 @@ import {
   CornerDownRight,
 } from 'lucide-react';
 import { flowsApi, channelsApi, knowledgeBasesApi, contactsApi } from '../api';
+import { ApiError } from '../api/client';
 import type {
   Flow,
   FlowDefinition,
@@ -78,6 +79,9 @@ import { FlowCanvasNode, FlowNodeData } from '../components/flow/FlowCanvasNode'
 import { FlowCustomEdge } from '../components/flow/FlowCustomEdge';
 import { FlowToolbar } from '../components/flow/FlowToolbar';
 import { FlowNodeHelpModal } from '../components/flow/FlowNodeHelpModal';
+import { FlowPublishDialog } from '../components/flow/FlowPublishDialog';
+import { FlowHistoryPanel } from '../components/flow/FlowHistoryPanel';
+import { changedNodeBadges, diffFlowDefinitions } from '../utils/flow-diff';
 import {
   EMPTY_HANDOFF_FORM,
   HandoffFormState,
@@ -95,11 +99,14 @@ const edgeTypes = {
   custom: FlowCustomEdge,
 };
 
-interface HistorySnapshot {
-  nodes: FlowNode[];
-  edges: Edge[];
-  entryNodeId: string;
-}
+const MAX_HISTORY = 100;
+/** Wait this long after the last edit before recording one undo step (a drag is one step, not hundreds). */
+const HISTORY_RECORD_DELAY_MS = 400;
+const AUTOSAVE_DELAY_MS = 2000;
+
+type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+/** 'load' = the canvas was replaced by a saved version (reset undo and "saved" baseline); 'step' = undo/redo. */
+type PendingBaseline = 'load' | 'step' | null;
 
 const FlowEditorCanvas: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -128,10 +135,28 @@ const FlowEditorCanvas: React.FC = () => {
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNodeData>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
 
-  // Undo / Redo History
-  const [history, setHistory] = useState<HistorySnapshot[]>([]);
-  const [historyIndex, setHistoryIndex] = useState(-1);
-  const isUndoRedoAction = useRef(false);
+  // Undo / Redo History: snapshots of the serialized graph, recorded after each pause in editing.
+  const historyRef = useRef<{ stack: FlowDefinition[]; index: number }>({ stack: [], index: -1 });
+  const [, setHistoryTick] = useState(0);
+  const pendingBaselineRef = useRef<PendingBaseline>('load');
+  const liveSigRef = useRef(''); // signature of the graph on screen right now
+  const lastSigRef = useRef(''); // signature of the newest recorded undo step
+  const savedSigRef = useRef(''); // signature of what is stored as the draft (or was loaded)
+
+  // Draft saving
+  const flowRef = useRef<Flow | null>(null);
+  const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const saveDraftRef = useRef<(options?: { silent?: boolean; force?: boolean }) => Promise<boolean>>(
+    async () => false
+  );
+  const [isDirty, setIsDirty] = useState(false);
+  const [editVersion, setEditVersion] = useState(0);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [hasConflict, setHasConflict] = useState(false);
+  const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isDiscarding, setIsDiscarding] = useState(false);
+  const [isDiscardModalOpen, setIsDiscardModalOpen] = useState(false);
 
   // Node Editor Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -213,19 +238,6 @@ const FlowEditorCanvas: React.FC = () => {
   const selectedMetaTemplate = useMemo(() => {
     return availableTemplates.find((t) => t.name === templateName);
   }, [availableTemplates, templateName]);
-
-  // Push state to Undo/Redo history
-  const pushHistory = useCallback((currentNodes: FlowNode[], currentEdges: Edge[], entryId: string) => {
-    if (isUndoRedoAction.current) {
-      isUndoRedoAction.current = false;
-      return;
-    }
-    setHistory((prev) => {
-      const sliced = prev.slice(0, historyIndex + 1);
-      return [...sliced, { nodes: currentNodes, edges: currentEdges, entryNodeId: entryId }];
-    });
-    setHistoryIndex((prev) => prev + 1);
-  }, [historyIndex]);
 
   // Convert backend FlowDefinition into React Flow nodes & edges
   const convertDefToGraph = useCallback(
@@ -722,23 +734,38 @@ const FlowEditorCanvas: React.FC = () => {
     showToast(`Node "${nodeIdToDelete}" removed`, 'info');
   }, [entryNodeId, setNodes, setEdges, showToast]);
 
+  const applyFlow = (next: Flow) => {
+    flowRef.current = next;
+    setFlow(next);
+  };
+
+  /** Puts a saved graph on the canvas. `mode` tells the recorder not to treat it as a user edit. */
+  const applyDefinition = (def: FlowDefinition, mode: 'load' | 'step') => {
+    pendingBaselineRef.current = mode;
+    // Deep copy: history snapshots must never share objects with nodes that are later edited.
+    const copy = JSON.parse(JSON.stringify(def)) as FlowDefinition;
+    const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
+      copy,
+      handleOpenEdit,
+      handleDeleteNode,
+      handleSetEntryNode
+    );
+    setNodes(flowNodes);
+    setEdges(generatedEdges);
+    setEntryNodeId(entryId);
+  };
+
   // Load flow & templates
   const loadFlow = async () => {
     if (!id) return;
     setIsLoading(true);
     try {
       const data = await flowsApi.get(id);
-      setFlow(data);
-      const def = data.definition || { entryNodeId: '', nodes: [] };
-      const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
-        def,
-        handleOpenEdit,
-        handleDeleteNode,
-        handleSetEntryNode
-      );
-      setNodes(flowNodes);
-      setEdges(generatedEdges);
-      setEntryNodeId(entryId);
+      applyFlow(data);
+      setHasConflict(false);
+      setSaveState('idle');
+      // The editor opens the draft when there is one, otherwise the live graph.
+      applyDefinition(data.draft_definition || data.definition || { entryNodeId: '', nodes: [] }, 'load');
 
       await Promise.all([loadAvailableTemplates(), loadAvailableKnowledgeBases(), loadCustomAttributes()]);
     } catch (err) {
@@ -752,6 +779,78 @@ const FlowEditorCanvas: React.FC = () => {
   useEffect(() => {
     loadFlow();
   }, [id]);
+
+  // Records undo steps and tracks whether the screen differs from what is saved.
+  useEffect(() => {
+    if (isLoading) return;
+    const definition = serializeGraph();
+    const sig = JSON.stringify(definition);
+    liveSigRef.current = sig;
+
+    const pending = pendingBaselineRef.current;
+    if (pending) {
+      pendingBaselineRef.current = null;
+      lastSigRef.current = sig;
+      if (pending === 'load') {
+        savedSigRef.current = sig;
+        historyRef.current = { stack: [JSON.parse(sig) as FlowDefinition], index: 0 };
+      } else {
+        setEditVersion((version) => version + 1);
+      }
+      setIsDirty(sig !== savedSigRef.current);
+      setHistoryTick((tick) => tick + 1);
+      return;
+    }
+
+    if (sig === lastSigRef.current) return;
+    setIsDirty(sig !== savedSigRef.current);
+    const timer = setTimeout(() => {
+      lastSigRef.current = sig;
+      const { stack, index } = historyRef.current;
+      const nextStack = [...stack.slice(0, index + 1), JSON.parse(sig) as FlowDefinition].slice(-MAX_HISTORY);
+      historyRef.current = { stack: nextStack, index: nextStack.length - 1 };
+      setHistoryTick((tick) => tick + 1);
+      setEditVersion((version) => version + 1);
+    }, HISTORY_RECORD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [isLoading, serializeGraph]);
+
+  // Auto-save the draft shortly after the user stops editing. The live flow is never touched.
+  useEffect(() => {
+    if (!isDirty || hasConflict) return;
+    const timer = setTimeout(() => {
+      void saveDraftRef.current({ silent: true });
+    }, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [editVersion, isDirty, hasConflict]);
+
+  // Warn before closing the tab with edits that are not saved yet.
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty]);
+
+  // Ctrl/Cmd+Z and Ctrl+Y / Ctrl+Shift+Z (not while typing in a field or with a dialog open).
+  const stepHistoryRef = useRef<(direction: -1 | 1) => void>(() => undefined);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      const el = event.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      if (document.body.style.overflow === 'hidden') return; // a modal is open
+      event.preventDefault();
+      stepHistoryRef.current(key === 'y' || event.shiftKey ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Connect port handler
   const onConnect = useCallback(
@@ -1118,72 +1217,132 @@ const FlowEditorCanvas: React.FC = () => {
     setIsModalOpen(false);
   };
 
-  // Undo / Redo Handlers
-  const handleUndo = () => {
-    if (historyIndex > 0) {
-      isUndoRedoAction.current = true;
-      const target = history[historyIndex - 1];
-      const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
-        { entryNodeId: target.entryNodeId, nodes: target.nodes },
-        handleOpenEdit,
-        handleDeleteNode,
-        handleSetEntryNode
-      );
-      setNodes(flowNodes);
-      setEdges(generatedEdges);
-      setEntryNodeId(entryId);
-      setHistoryIndex(historyIndex - 1);
-    }
-  };
+  // ---- Draft / undo / publish -------------------------------------------------
 
-  const handleRedo = () => {
-    if (historyIndex < history.length - 1) {
-      isUndoRedoAction.current = true;
-      const target = history[historyIndex + 1];
-      const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
-        { entryNodeId: target.entryNodeId, nodes: target.nodes },
-        handleOpenEdit,
-        handleDeleteNode,
-        handleSetEntryNode
-      );
-      setNodes(flowNodes);
-      setEdges(generatedEdges);
-      setEntryNodeId(entryId);
-      setHistoryIndex(historyIndex + 1);
-    }
+  const stepHistory = (direction: -1 | 1) => {
+    const { stack, index } = historyRef.current;
+    // An edit still waiting to be recorded: undo returns to the last recorded step instead of skipping past it.
+    const hasUnrecordedEdit = liveSigRef.current !== lastSigRef.current;
+    const target = direction === -1 && hasUnrecordedEdit ? index : index + direction;
+    if (target < 0 || target >= stack.length) return;
+    historyRef.current = { stack, index: target };
+    applyDefinition(stack[target], 'step');
+    setHistoryTick((tick) => tick + 1);
   };
+  stepHistoryRef.current = stepHistory;
+  const handleUndo = () => stepHistory(-1);
+  const handleRedo = () => stepHistory(1);
 
-  // Save Draft to Backend
-  const handleSaveDraft = async () => {
-    if (!id) return;
+  const persistDraft = async (options: { silent?: boolean; force?: boolean }): Promise<boolean> => {
+    const current = flowRef.current;
+    if (!id || !current) return false;
+    const definition = serializeGraph();
+    const savedSig = JSON.stringify(definition);
+    setSaveState('saving');
     setIsSaving(true);
     try {
-      const def = serializeGraph();
-      const updated = await flowsApi.update(id, def);
-      setFlow(updated);
-      showToast('Draft flow saved successfully!', 'success');
+      const updated = await flowsApi.saveDraft(id, definition, options.force ? undefined : current.updated_at);
+      applyFlow(updated);
+      savedSigRef.current = savedSig;
+      const stillDirty = liveSigRef.current !== savedSig;
+      setIsDirty(stillDirty);
+      setSaveState('saved');
+      setHasConflict(false);
+      if (stillDirty) setEditVersion((version) => version + 1);
+      if (!options.silent) showToast('Draft saved', 'success');
+      return true;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to save flow', 'error');
+      setSaveState('error');
+      if (err instanceof ApiError && err.code === 'FLOW_CONFLICT') {
+        setHasConflict(true);
+        showToast('This flow was changed somewhere else. Reload the latest version or keep yours.', 'error');
+      } else {
+        showToast(err instanceof Error ? err.message : 'Failed to save flow', 'error');
+      }
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Publish Flow
+  // Saves run one after another so an auto-save in flight never races a manual save or a publish.
+  const saveDraft = (options: { silent?: boolean; force?: boolean } = {}): Promise<boolean> => {
+    const next = saveQueueRef.current.then(() => persistDraft(options));
+    saveQueueRef.current = next;
+    return next;
+  };
+  saveDraftRef.current = saveDraft;
+
+  const handleSaveDraft = async () => {
+    const current = flowRef.current;
+    if (current && current.status === 'published' && !isDirty && !current.draft_definition) {
+      showToast('There are no changes to save', 'info');
+      return;
+    }
+    await saveDraft();
+  };
+
+  // Publish: save the latest edits, then show exactly what will change before it goes live.
   const handlePublish = async () => {
+    if (!id) return;
+    if (isDirty && !(await saveDraft({ silent: true }))) return;
+    setIsPublishDialogOpen(true);
+  };
+
+  const handleConfirmPublish = async (note: string) => {
     if (!id) return;
     setIsPublishing(true);
     try {
-      const def = serializeGraph();
-      await flowsApi.update(id, def);
-      const published = await flowsApi.publish(id);
-      setFlow(published);
-      showToast('Flow published successfully! It is now active on channels.', 'success');
+      const published = await flowsApi.publish(id, note || undefined);
+      applyFlow(published);
+      savedSigRef.current = liveSigRef.current;
+      setIsDirty(false);
+      setSaveState('saved');
+      setIsPublishDialogOpen(false);
+      showToast(`Flow published as v${published.version}. It is now live on channels.`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to publish flow', 'error');
+      const details = err instanceof ApiError ? err.details.errors : undefined;
+      const reasons = Array.isArray(details) ? `: ${details.join('; ')}` : '';
+      showToast(
+        err instanceof Error ? `${err.message}${reasons}` : 'Failed to publish flow',
+        'error'
+      );
     } finally {
       setIsPublishing(false);
     }
+  };
+
+  const handleDiscardDraft = async () => {
+    if (!id) return;
+    setIsDiscarding(true);
+    try {
+      const live = await flowsApi.discardDraft(id);
+      applyFlow(live);
+      applyDefinition(live.definition, 'load');
+      setIsDiscardModalOpen(false);
+      showToast('Changes discarded. The editor now shows the live version.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to discard changes', 'error');
+    } finally {
+      setIsDiscarding(false);
+    }
+  };
+
+  /** A version was restored from History: it is now the draft, so show it in the editor. */
+  const handleVersionRestored = (restored: Flow) => {
+    applyFlow(restored);
+    applyDefinition(restored.draft_definition || restored.definition, 'load');
+    setIsHistoryOpen(false);
+    showToast('Version restored as a draft. Review it and publish when ready.', 'success');
+  };
+
+  const handleReloadLatest = () => {
+    void loadFlow();
+  };
+
+  const handleKeepMine = () => {
+    setHasConflict(false);
+    void saveDraft({ force: true });
   };
 
   // Delete Flow
@@ -1202,6 +1361,23 @@ const FlowEditorCanvas: React.FC = () => {
   };
 
   const isValid = nodes.length > 0 && Boolean(entryNodeId);
+
+  // What differs from the live version: drives the "Unpublished changes" badge and the New/Edited step badges.
+  const liveDiff = useMemo(
+    () => (flow && flow.status === 'published' ? diffFlowDefinitions(flow.definition, serializeGraph()) : null),
+    [flow, serializeGraph]
+  );
+  const changeBadges = useMemo(() => (liveDiff ? changedNodeBadges(liveDiff) : null), [liveDiff]);
+  const displayNodes = useMemo(
+    () =>
+      !changeBadges || changeBadges.size === 0
+        ? nodes
+        : nodes.map((n) =>
+            changeBadges.has(n.id) ? { ...n, data: { ...n.data, changeBadge: changeBadges.get(n.id) } } : n
+          ),
+    [nodes, changeBadges]
+  );
+  const publishDraft = isPublishDialogOpen ? serializeGraph() : null;
 
   // Realistic sample interpolation values for smartphone chat simulation
   const SAMPLE_INTERPOLATION_VALUES: Record<string, string> = {
@@ -1273,14 +1449,23 @@ const FlowEditorCanvas: React.FC = () => {
           flowName={flow.name}
           flowStatus={flow.status}
           flowVersion={flow.version || 1}
+          hasUnpublishedChanges={liveDiff?.hasChanges ?? false}
+          isDirty={isDirty}
+          saveState={saveState}
           entryNodeId={entryNodeId}
-          canUndo={historyIndex > 0}
-          canRedo={historyIndex < history.length - 1}
+          canUndo={historyRef.current.index > 0}
+          canRedo={historyRef.current.index < historyRef.current.stack.length - 1}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onSaveDraft={handleSaveDraft}
           onPublish={handlePublish}
           onDeleteFlow={() => setIsDeleteModalOpen(true)}
+          onOpenHistory={() => setIsHistoryOpen(true)}
+          onDiscardDraft={
+            flow.status === 'published' && (flow.draft_definition || isDirty)
+              ? () => setIsDiscardModalOpen(true)
+              : undefined
+          }
           isSaving={isSaving}
           isPublishing={isPublishing}
           isValid={isValid}
@@ -1292,10 +1477,27 @@ const FlowEditorCanvas: React.FC = () => {
         />
       </div>
 
+      {hasConflict && (
+        <div
+          role="alert"
+          className="mx-3 mb-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900"
+        >
+          <span>This flow was changed somewhere else, so your edits were not saved yet.</span>
+          <span className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={handleReloadLatest}>
+              Reload latest (discard my edits)
+            </Button>
+            <Button size="sm" onClick={handleKeepMine}>
+              Keep my version
+            </Button>
+          </span>
+        </div>
+      )}
+
       {/* Main Canvas Area */}
       <div className="flex-1 w-full h-full relative">
         <ReactFlow
-          nodes={nodes}
+          nodes={displayNodes}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -2725,6 +2927,46 @@ const FlowEditorCanvas: React.FC = () => {
             </div>
           </div>
         </form>
+      </Modal>
+
+      {/* ================= Publish review, version history and discard ================= */}
+      {publishDraft && (
+        <FlowPublishDialog
+          isOpen={isPublishDialogOpen}
+          onClose={() => setIsPublishDialogOpen(false)}
+          live={flow.status === 'published' ? flow.definition : null}
+          draft={publishDraft}
+          liveVersion={flow.status === 'published' ? flow.version : null}
+          isPublishing={isPublishing}
+          onConfirm={(note) => void handleConfirmPublish(note)}
+        />
+      )}
+
+      <FlowHistoryPanel
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        flowId={flow.id}
+        liveVersion={flow.status === 'published' ? flow.version : null}
+        liveDefinition={flow.status === 'published' ? flow.definition : null}
+        hasUnpublishedChanges={Boolean(flow.draft_definition) || isDirty}
+        onRestored={handleVersionRestored}
+      />
+
+      <Modal
+        isOpen={isDiscardModalOpen}
+        onClose={() => !isDiscarding && setIsDiscardModalOpen(false)}
+        title="Discard unpublished changes?"
+        description="The editor goes back to the live version. Your unpublished edits are deleted and cannot be recovered."
+        maxWidth="md"
+      >
+        <div className="p-6 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setIsDiscardModalOpen(false)} disabled={isDiscarding}>
+            Keep editing
+          </Button>
+          <Button variant="danger" onClick={() => void handleDiscardDraft()} isLoading={isDiscarding}>
+            Discard changes
+          </Button>
+        </div>
       </Modal>
 
       {/* ================= Flow Node Working System Guide Modal ================= */}

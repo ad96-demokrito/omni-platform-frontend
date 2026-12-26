@@ -31,10 +31,12 @@ export interface FlowNodeData {
   onEdit: (node: FlowNode) => void;
   onDelete: (id: string) => void;
   onSetEntry?: (id: string) => void;
+  /** Set when the step is new or edited compared with the live version. */
+  changeBadge?: 'new' | 'edited';
 }
 
 export const FlowCanvasNode: React.FC<NodeProps<FlowNodeData>> = memo(({ data, selected }) => {
-  const { node, isEntry, onEdit, onDelete, onSetEntry } = data;
+  const { node, isEntry, onEdit, onDelete, onSetEntry, changeBadge } = data;
 
   const getNodeIcon = () => {
     switch (node.type) {
@@ -129,6 +131,17 @@ export const FlowCanvasNode: React.FC<NodeProps<FlowNodeData>> = memo(({ data, s
               {isEntry && (
                 <span className="text-[9px] font-extrabold text-emerald-700 bg-emerald-100 px-1 rounded">
                   ENTRY
+                </span>
+              )}
+              {changeBadge && (
+                <span
+                  className={cn(
+                    'text-[9px] font-extrabold px-1 rounded',
+                    changeBadge === 'new' ? 'text-emerald-800 bg-emerald-100' : 'text-amber-800 bg-amber-100'
+                  )}
+                  title="Compared with the live version"
+                >
+                  {changeBadge === 'new' ? 'NEW' : 'EDITED'}
                 </span>
               )}
             </div>

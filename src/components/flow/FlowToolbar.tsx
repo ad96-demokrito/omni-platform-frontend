@@ -22,6 +22,8 @@ import {
   Split,
   BookOpen,
   Trash2,
+  History,
+  RotateCcw,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../common/Button';
@@ -31,7 +33,12 @@ import { FlowNodeType } from '../../types';
 interface FlowToolbarProps {
   flowName: string;
   flowStatus: 'draft' | 'published';
+  /** Number of the LIVE version. */
   flowVersion: number;
+  /** A published flow with edits that are not live yet (saved draft or unsaved changes). */
+  hasUnpublishedChanges: boolean;
+  isDirty: boolean;
+  saveState: 'idle' | 'saving' | 'saved' | 'error';
   entryNodeId: string;
   canUndo: boolean;
   canRedo: boolean;
@@ -40,6 +47,9 @@ interface FlowToolbarProps {
   onSaveDraft: () => void;
   onPublish: () => void;
   onDeleteFlow?: () => void;
+  onOpenHistory: () => void;
+  /** Only passed when there is a saved draft on a published flow. */
+  onDiscardDraft?: () => void;
   isSaving: boolean;
   isPublishing: boolean;
   isValid: boolean;
@@ -54,6 +64,9 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
   flowName,
   flowStatus,
   flowVersion,
+  hasUnpublishedChanges,
+  isDirty,
+  saveState,
   entryNodeId,
   canUndo,
   canRedo,
@@ -62,6 +75,8 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
   onSaveDraft,
   onPublish,
   onDeleteFlow,
+  onOpenHistory,
+  onDiscardDraft,
   isSaving,
   isPublishing,
   isValid,
@@ -90,12 +105,37 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
               <h1 className="text-base font-bold text-gray-900 truncate max-w-[240px]">
                 {flowName}
               </h1>
-              <Badge variant={flowStatus === 'published' ? 'success' : 'warning'} size="sm">
-                {flowStatus}
-              </Badge>
-              <Badge variant="outline" size="sm">
-                v{flowVersion}
-              </Badge>
+              {flowStatus === 'published' ? (
+                <>
+                  <Badge variant="success" size="sm">
+                    Live v{flowVersion}
+                  </Badge>
+                  {hasUnpublishedChanges && (
+                    <Badge variant="warning" size="sm">
+                      Unpublished changes
+                    </Badge>
+                  )}
+                </>
+              ) : (
+                <Badge variant="warning" size="sm">
+                  Draft
+                </Badge>
+              )}
+              <span
+                className="text-[11px] text-gray-500"
+                role="status"
+                aria-live="polite"
+              >
+                {saveState === 'saving'
+                  ? 'Saving…'
+                  : saveState === 'error'
+                  ? 'Save failed'
+                  : isDirty
+                  ? 'Unsaved changes'
+                  : saveState === 'saved'
+                  ? 'All changes saved'
+                  : ''}
+              </span>
             </div>
             <p className="text-[11px] text-gray-500">
               Entry: <code className="font-mono bg-gray-100 px-1 py-0.5 rounded text-gray-700">{entryNodeId || 'None'}</code>
@@ -143,11 +183,30 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
             size="sm"
             onClick={onSaveDraft}
             isLoading={isSaving}
-            disabled={flowStatus === 'published'}
             icon={<Save className="w-3.5 h-3.5" />}
           >
             Save Draft
           </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onOpenHistory}
+            icon={<History className="w-3.5 h-3.5" />}
+          >
+            History
+          </Button>
+
+          {onDiscardDraft && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onDiscardDraft}
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
+            >
+              Discard changes
+            </Button>
+          )}
 
           <Button
             variant="primary"

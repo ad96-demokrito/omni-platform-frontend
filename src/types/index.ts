@@ -668,8 +668,14 @@ export interface Flow {
   tenantId?: string;
   name: string;
   status: 'draft' | 'published';
+  /** Number of the LIVE version; `definition` is the live (published) graph. */
   version: number;
   definition: FlowDefinition;
+  /** Unpublished edits (null/absent = none). The editor opens this when present. */
+  draft_definition?: FlowDefinition | null;
+  draft_updated_at?: string | null;
+  /** True when a draft exists and differs from the live graph. */
+  has_draft?: boolean;
   publishedAt?: string | null;
   published_at?: string | null;
   deletedAt?: string | null;
@@ -678,6 +684,24 @@ export interface Flow {
   created_at?: string;
   updatedAt?: string;
   updated_at?: string;
+}
+
+export interface FlowVersionSummary {
+  version: number;
+  note: string | null;
+  published_by_email: string | null;
+  created_at: string;
+}
+
+export interface FlowVersion extends FlowVersionSummary {
+  definition: FlowDefinition;
+}
+
+export interface FlowVersionsPage {
+  versions: FlowVersionSummary[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 // CRM Deal

@@ -244,9 +244,16 @@ export const FlowsPage: React.FC = () => {
                     <Badge variant={flow.status === 'published' ? 'success' : 'warning'} size="sm">
                       {flow.status}
                     </Badge>
-                    <Badge variant="outline" size="sm">
-                      v{flow.version}
-                    </Badge>
+                    {flow.status === 'published' && (
+                      <Badge variant="outline" size="sm">
+                        v{flow.version}
+                      </Badge>
+                    )}
+                    {flow.status === 'published' && flow.has_draft && (
+                      <Badge variant="warning" size="sm">
+                        Unpublished changes
+                      </Badge>
+                    )}
                   </div>
                 </div>
 

@@ -26,6 +26,8 @@ import type {
   Message,
   Flow,
   FlowDefinition,
+  FlowVersion,
+  FlowVersionsPage,
   Deal,
   PipelineSummary,
   Campaign,
@@ -299,12 +301,26 @@ export const flowsApi = {
   create: (data: { name: string; definition: FlowDefinition }) =>
     apiClient.post<Flow>('/flows', data),
 
-  update: (id: string, definition: FlowDefinition) =>
-    apiClient.put<Flow>(`/flows/${id}`, { definition }),
+  /** Saves the DRAFT. `expectedUpdatedAt` makes a stale save fail with 409 FLOW_CONFLICT instead of overwriting. */
+  saveDraft: (id: string, definition: FlowDefinition, expectedUpdatedAt?: string) =>
+    apiClient.put<Flow>(`/flows/${id}`, { definition, expectedUpdatedAt }),
 
   delete: (id: string) => apiClient.delete<{ success: boolean }>(`/flows/${id}`),
 
-  publish: (id: string) => apiClient.post<Flow>(`/flows/${id}/publish`),
+  publish: (id: string, note?: string) =>
+    apiClient.post<Flow>(`/flows/${id}/publish`, note ? { note } : {}),
+
+  discardDraft: (id: string) => apiClient.delete<Flow>(`/flows/${id}/draft`),
+
+  versions: (id: string, params?: { limit?: number; offset?: number }) =>
+    apiClient.get<FlowVersionsPage>(`/flows/${id}/versions`, params),
+
+  getVersion: (id: string, version: number) =>
+    apiClient.get<FlowVersion>(`/flows/${id}/versions/${version}`),
+
+  /** Loads an old version into the draft; nothing goes live until it is published. */
+  restoreVersion: (id: string, version: number) =>
+    apiClient.post<Flow>(`/flows/${id}/versions/${version}/restore`),
 };
 
 // ==================== DEALS API ====================
