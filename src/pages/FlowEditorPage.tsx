@@ -40,8 +40,17 @@ import {
   Info,
   Smartphone,
   ExternalLink,
+  Brain,
+  Split,
+  ShieldAlert,
+  Signal,
+  Wifi,
+  Battery,
+  Eye,
+  CornerDownRight,
 } from 'lucide-react';
-import { flowsApi, channelsApi } from '../api';
+import { flowsApi, channelsApi, knowledgeBasesApi, contactsApi } from '../api';
+import { ApiError } from '../api/client';
 import type {
   Flow,
   FlowDefinition,
@@ -49,6 +58,8 @@ import type {
   FlowNodeType,
   WhatsAppTemplate,
   Channel,
+  KnowledgeBase,
+  CarouselSendCard,
 } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Button } from '../components/common/Button';
@@ -56,9 +67,28 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { Badge } from '../components/common/Badge';
+import { TemplateMediaUploader, TemplateMediaValue } from '../components/common/TemplateMediaUploader';
+import { CarouselSendEditor } from '../components/common/CarouselSendEditor';
+import {
+  buildInitialSendCards,
+  getCarouselCardSpecs,
+  getCarouselComponent,
+  validateSendCards,
+} from '../utils/carousel-template';
 import { FlowCanvasNode, FlowNodeData } from '../components/flow/FlowCanvasNode';
 import { FlowCustomEdge } from '../components/flow/FlowCustomEdge';
 import { FlowToolbar } from '../components/flow/FlowToolbar';
+import { FlowNodeHelpModal } from '../components/flow/FlowNodeHelpModal';
+import { FlowPublishDialog } from '../components/flow/FlowPublishDialog';
+import { FlowHistoryPanel } from '../components/flow/FlowHistoryPanel';
+import { changedNodeBadges, diffFlowDefinitions } from '../utils/flow-diff';
+import {
+  EMPTY_HANDOFF_FORM,
+  HandoffFormState,
+  HandoffNodeFields,
+  handoffFormFromNode,
+  handoffNodeFromForm,
+} from '../components/flow/HandoffNodeFields';
 
 // Node and Edge types registered with React Flow
 const nodeTypes = {
@@ -69,11 +99,14 @@ const edgeTypes = {
   custom: FlowCustomEdge,
 };
 
-interface HistorySnapshot {
-  nodes: FlowNode[];
-  edges: Edge[];
-  entryNodeId: string;
-}
+const MAX_HISTORY = 100;
+/** Wait this long after the last edit before recording one undo step (a drag is one step, not hundreds). */
+const HISTORY_RECORD_DELAY_MS = 400;
+const AUTOSAVE_DELAY_MS = 2000;
+
+type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+/** 'load' = the canvas was replaced by a saved version (reset undo and "saved" baseline); 'step' = undo/redo. */
+type PendingBaseline = 'load' | 'step' | null;
 
 const FlowEditorCanvas: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -91,17 +124,45 @@ const FlowEditorCanvas: React.FC = () => {
   const [availableTemplates, setAvailableTemplates] = useState<WhatsAppTemplate[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
 
+  // Available Knowledge Bases
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
+  const [isLoadingKBs, setIsLoadingKBs] = useState(false);
+
+  // Available Custom Attribute Keys (from contact imports e.g. company, price, product)
+  const [customAttrKeys, setCustomAttrKeys] = useState<string[]>([]);
+
   // React Flow State
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNodeData>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
 
-  // Undo / Redo History
-  const [history, setHistory] = useState<HistorySnapshot[]>([]);
-  const [historyIndex, setHistoryIndex] = useState(-1);
-  const isUndoRedoAction = useRef(false);
+  // Undo / Redo History: snapshots of the serialized graph, recorded after each pause in editing.
+  const historyRef = useRef<{ stack: FlowDefinition[]; index: number }>({ stack: [], index: -1 });
+  const [, setHistoryTick] = useState(0);
+  const pendingBaselineRef = useRef<PendingBaseline>('load');
+  const liveSigRef = useRef(''); // signature of the graph on screen right now
+  const lastSigRef = useRef(''); // signature of the newest recorded undo step
+  const savedSigRef = useRef(''); // signature of what is stored as the draft (or was loaded)
+
+  // Draft saving
+  const flowRef = useRef<Flow | null>(null);
+  const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const saveDraftRef = useRef<(options?: { silent?: boolean; force?: boolean }) => Promise<boolean>>(
+    async () => false
+  );
+  const [isDirty, setIsDirty] = useState(false);
+  const [editVersion, setEditVersion] = useState(0);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [hasConflict, setHasConflict] = useState(false);
+  const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isDiscarding, setIsDiscarding] = useState(false);
+  const [isDiscardModalOpen, setIsDiscardModalOpen] = useState(false);
 
   // Node Editor Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isDeletingFlow, setIsDeletingFlow] = useState(false);
   const [isNewNode, setIsNewNode] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState('');
   const [nodeType, setNodeType] = useState<FlowNodeType>('message');
@@ -124,14 +185,49 @@ const FlowEditorCanvas: React.FC = () => {
   ]);
   const [conditionDefault, setConditionDefault] = useState('');
 
+  // AI Agent Form fields
+  const [aiKbId, setAiKbId] = useState('');
+  const [aiQueryVar, setAiQueryVar] = useState('last_message');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiSaveResponseAs, setAiSaveResponseAs] = useState('ai_response');
+  const [aiSendImmediately, setAiSendImmediately] = useState(true);
+  const [aiFallbackThreshold, setAiFallbackThreshold] = useState(0.2);
+
+  // Intent Router Form fields
+  const [intentInputVar, setIntentInputVar] = useState('last_message');
+  const [intentBranches, setIntentBranches] = useState<Array<{ intent: string; next: string }>>([
+    { intent: 'support', next: '' },
+    { intent: 'sales', next: '' },
+  ]);
+  const [intentDefault, setIntentDefault] = useState('');
+  const [intentSaveIntentAs, setIntentSaveIntentAs] = useState('detected_intent');
+  const [intentSaveSentimentAs, setIntentSaveSentimentAs] = useState('detected_sentiment');
+
+  // Human Handoff Form fields
+  const [handoffForm, setHandoffForm] = useState<HandoffFormState>(EMPTY_HANDOFF_FORM);
+
   // WhatsApp Template Form fields
   const [templateName, setTemplateName] = useState('');
   const [templateLanguage, setTemplateLanguage] = useState('en_US');
   const [templateHeaderType, setTemplateHeaderType] = useState<'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | undefined>();
   const [templateHeaderValue, setTemplateHeaderValue] = useState('');
+  const [templateMedia, setTemplateMedia] = useState<TemplateMediaValue>({});
+  const [carouselCards, setCarouselCards] = useState<CarouselSendCard[]>([]);
   const [templateParams, setTemplateParams] = useState<Array<{ key: string; value: string }>>([]);
   const [templateButtons, setTemplateButtons] = useState<Array<{ buttonText: string; next: string }>>([]);
   const [templateSaveAs, setTemplateSaveAs] = useState('');
+  const [previewMode, setPreviewMode] = useState<'sample' | 'raw'>('sample');
+
+  // Available target nodes on canvas for next step and button routing
+  const availableTargetNodes = useMemo(() => {
+    return nodes
+      .map((n) => ({
+        id: n.id,
+        type: n.data.node.type,
+        label: `${n.id} (${n.data.node.type})`,
+      }))
+      .filter((n) => n.id !== editingNodeId);
+  }, [nodes, editingNodeId]);
 
   // Filter available templates strictly to APPROVED templates from Meta
   const approvedTemplates = useMemo(() => {
@@ -142,19 +238,6 @@ const FlowEditorCanvas: React.FC = () => {
   const selectedMetaTemplate = useMemo(() => {
     return availableTemplates.find((t) => t.name === templateName);
   }, [availableTemplates, templateName]);
-
-  // Push state to Undo/Redo history
-  const pushHistory = useCallback((currentNodes: FlowNode[], currentEdges: Edge[], entryId: string) => {
-    if (isUndoRedoAction.current) {
-      isUndoRedoAction.current = false;
-      return;
-    }
-    setHistory((prev) => {
-      const sliced = prev.slice(0, historyIndex + 1);
-      return [...sliced, { nodes: currentNodes, edges: currentEdges, entryNodeId: entryId }];
-    });
-    setHistoryIndex((prev) => prev + 1);
-  }, [historyIndex]);
 
   // Convert backend FlowDefinition into React Flow nodes & edges
   const convertDefToGraph = useCallback(
@@ -263,7 +346,57 @@ const FlowEditorCanvas: React.FC = () => {
           }
         }
 
-        // 3. Wait / Input / Action
+        // 3. AI Agent node (Answered vs Fallback)
+        if (n.type === 'ai_agent') {
+          if (n.next) {
+            generatedEdges.push({
+              id: `e-${n.id}-continue-${n.next}`,
+              source: n.id,
+              sourceHandle: 'continue',
+              target: n.next,
+              type: 'custom',
+              label: 'Answered',
+            });
+          }
+          if (n.onFallback) {
+            generatedEdges.push({
+              id: `e-${n.id}-fallback-${n.onFallback}`,
+              source: n.id,
+              sourceHandle: 'fallback',
+              target: n.onFallback,
+              type: 'custom',
+              label: `Fallback (<${n.fallbackThreshold ?? 0.2})`,
+            });
+          }
+        }
+
+        // 4. Intent Router branches
+        if (n.type === 'intent_router') {
+          n.branches?.forEach((b, bIdx) => {
+            if (b.next) {
+              generatedEdges.push({
+                id: `e-${n.id}-intent-${bIdx}-${b.next}`,
+                source: n.id,
+                sourceHandle: `intent_${bIdx}`,
+                target: b.next,
+                type: 'custom',
+                label: `Intent: "${b.intent}"`,
+              });
+            }
+          });
+          if (n.default) {
+            generatedEdges.push({
+              id: `e-${n.id}-default-${n.default}`,
+              source: n.id,
+              sourceHandle: 'default',
+              target: n.default,
+              type: 'custom',
+              label: 'Default',
+            });
+          }
+        }
+
+        // 5. Wait / Input / Action
         if ((n.type === 'wait' || n.type === 'input' || n.type === 'action') && n.next) {
           generatedEdges.push({
             id: `e-${n.id}-continue-${n.next}`,
@@ -318,6 +451,23 @@ const FlowEditorCanvas: React.FC = () => {
         }
         const defEdge = outgoing.find((e) => e.sourceHandle === 'default');
         baseNode.default = defEdge?.target || undefined;
+      } else if (baseNode.type === 'ai_agent') {
+        const contEdge = outgoing.find((e) => e.sourceHandle === 'continue');
+        const fallbackEdge = outgoing.find((e) => e.sourceHandle === 'fallback');
+        baseNode.next = contEdge?.target || undefined;
+        baseNode.onFallback = fallbackEdge?.target || undefined;
+      } else if (baseNode.type === 'intent_router') {
+        if (baseNode.branches) {
+          baseNode.branches = baseNode.branches.map((b, bIdx) => {
+            const bEdge = outgoing.find((e) => e.sourceHandle === `intent_${bIdx}`);
+            return {
+              ...b,
+              next: bEdge?.target || b.next || '',
+            };
+          });
+        }
+        const defEdge = outgoing.find((e) => e.sourceHandle === 'default');
+        baseNode.default = defEdge?.target || undefined;
       } else if (baseNode.type === 'wait' || baseNode.type === 'input' || baseNode.type === 'action') {
         const contEdge = outgoing.find((e) => e.sourceHandle === 'continue' || !e.sourceHandle);
         baseNode.next = contEdge?.target || undefined;
@@ -355,6 +505,30 @@ const FlowEditorCanvas: React.FC = () => {
     }
   }, []);
 
+  // Fetch Knowledge Bases for AI Agent RAG nodes
+  const loadAvailableKnowledgeBases = useCallback(async () => {
+    setIsLoadingKBs(true);
+    try {
+      const res = await knowledgeBasesApi.list();
+      const items = res.items || (Array.isArray(res) ? res : []);
+      setKnowledgeBases(items);
+    } catch {
+      // Non-fatal
+    } finally {
+      setIsLoadingKBs(false);
+    }
+  }, []);
+
+  // Fetch Tenant Custom Contact Attribute Keys (e.g. company, price, product from Excel imports)
+  const loadCustomAttributes = useCallback(async () => {
+    try {
+      const keys = await contactsApi.getAttributeKeys();
+      setCustomAttrKeys(Array.isArray(keys) ? keys : []);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   // Open Edit Node Modal
   const handleOpenEdit = useCallback((targetNode: FlowNode) => {
     setIsNewNode(false);
@@ -375,30 +549,78 @@ const FlowEditorCanvas: React.FC = () => {
     setConditionBranches((targetNode as any).branches?.length ? (targetNode as any).branches : [{ equals: '', next: '' }]);
     setConditionDefault((targetNode as any).default || '');
 
+    // AI Agent fields
+    if (targetNode.type === 'ai_agent') {
+      setAiKbId(targetNode.knowledgeBaseId || '');
+      setAiQueryVar(targetNode.queryVariable || 'last_message');
+      setAiPrompt(targetNode.prompt || '');
+      setAiSaveResponseAs(targetNode.saveAs || targetNode.saveResponseAs || 'ai_response');
+      setAiSendImmediately(targetNode.sendImmediately !== false);
+      setAiFallbackThreshold(targetNode.fallbackThreshold ?? 0.2);
+    } else {
+      setAiKbId(knowledgeBases[0]?.id || '');
+      setAiQueryVar('last_message');
+      setAiPrompt('');
+      setAiSaveResponseAs('ai_response');
+      setAiSendImmediately(true);
+      setAiFallbackThreshold(0.2);
+    }
+
+    // Intent Router fields
+    if (targetNode.type === 'intent_router') {
+      setIntentInputVar(targetNode.inputVariable || 'last_message');
+      setIntentBranches(targetNode.branches?.length ? targetNode.branches : [
+        { intent: 'support', next: '' },
+        { intent: 'sales', next: '' },
+      ]);
+      setIntentDefault(targetNode.default || '');
+      setIntentSaveIntentAs(targetNode.saveIntentAs || 'detected_intent');
+      setIntentSaveSentimentAs(targetNode.saveSentimentAs || 'detected_sentiment');
+    } else {
+      setIntentInputVar('last_message');
+      setIntentBranches([
+        { intent: 'support', next: '' },
+        { intent: 'sales', next: '' },
+      ]);
+      setIntentDefault('');
+      setIntentSaveIntentAs('detected_intent');
+      setIntentSaveSentimentAs('detected_sentiment');
+    }
+
+    setHandoffForm(targetNode.type === 'handoff' ? handoffFormFromNode(targetNode) : EMPTY_HANDOFF_FORM);
+
     if (targetNode.type === 'template') {
       setTemplateName(targetNode.templateName || '');
       setTemplateLanguage(targetNode.language || 'en_US');
       setTemplateHeaderType(targetNode.headerType);
       setTemplateHeaderValue(targetNode.headerValue || '');
+      setTemplateMedia({
+        headerValue: targetNode.headerValue || '',
+        mediaStorageKey: targetNode.mediaStorageKey,
+        filename: targetNode.filename,
+      });
       setTemplateParams(
         targetNode.templateParams
           ? Object.entries(targetNode.templateParams).map(([k, v]) => ({ key: k, value: v }))
           : []
       );
       setTemplateButtons(targetNode.buttons || []);
+      setCarouselCards(targetNode.carouselCards || []);
       setTemplateSaveAs(targetNode.saveAs || '');
     } else {
       setTemplateName('');
       setTemplateLanguage('en_US');
       setTemplateHeaderType(undefined);
       setTemplateHeaderValue('');
+      setTemplateMedia({});
       setTemplateParams([]);
       setTemplateButtons([]);
+      setCarouselCards([]);
       setTemplateSaveAs('');
     }
 
     setIsModalOpen(true);
-  }, []);
+  }, [knowledgeBases]);
 
   // When a user picks an approved template from Meta catalog
   const handleSelectTemplate = (selectedTplName: string) => {
@@ -413,14 +635,20 @@ const FlowEditorCanvas: React.FC = () => {
     if (headerComp) {
       const format = (headerComp.format as any) || (headerComp.text ? 'TEXT' : undefined);
       setTemplateHeaderType(format);
-      if (format === 'TEXT' && headerComp.text) {
-        setTemplateHeaderValue(headerComp.text);
-      } else {
-        setTemplateHeaderValue('');
-      }
+      const defaultHeaderVal =
+        format === 'TEXT' && headerComp.text
+          ? headerComp.text
+          : '';
+      setTemplateHeaderValue(defaultHeaderVal);
+      setTemplateMedia({
+        headerValue: defaultHeaderVal,
+        mediaStorageKey: undefined,
+        filename: undefined,
+      });
     } else {
       setTemplateHeaderType(undefined);
       setTemplateHeaderValue('');
+      setTemplateMedia({});
     }
 
     // 2. Body Parameters Decomposition
@@ -443,12 +671,25 @@ const FlowEditorCanvas: React.FC = () => {
       setTemplateParams([]);
     }
 
-    // 3. Quick-Reply & CTA Buttons Decomposition
+    // 3. Carousel cards: per-card media/values. A tapped card button comes back as its label, so
+    // the flow branches on the distinct quick-reply labels across all cards.
+    const isCarouselTemplate = !!getCarouselComponent(found);
+    setCarouselCards(isCarouselTemplate ? buildInitialSendCards(found) : []);
+
+    // 4. Quick-Reply & CTA Buttons Decomposition
     const buttonsComp = found.components?.find((c) => c.type === 'BUTTONS');
-    if (buttonsComp?.buttons && buttonsComp.buttons.length > 0) {
+    if (isCarouselTemplate) {
+      const replyLabels = new Set(
+        getCarouselCardSpecs(found)
+          .flatMap((spec) => spec.buttons)
+          .filter((b) => b.type === 'QUICK_REPLY' && b.text)
+          .map((b) => b.text)
+      );
+      setTemplateButtons(Array.from(replyLabels, (buttonText) => ({ buttonText, next: '' })));
+    } else if (buttonsComp?.buttons && buttonsComp.buttons.length > 0) {
       setTemplateButtons(
         buttonsComp.buttons.map((btn) => ({
-          buttonText: btn.text,
+          buttonText: btn.text || '',
           next: '',
         }))
       );
@@ -493,25 +734,40 @@ const FlowEditorCanvas: React.FC = () => {
     showToast(`Node "${nodeIdToDelete}" removed`, 'info');
   }, [entryNodeId, setNodes, setEdges, showToast]);
 
+  const applyFlow = (next: Flow) => {
+    flowRef.current = next;
+    setFlow(next);
+  };
+
+  /** Puts a saved graph on the canvas. `mode` tells the recorder not to treat it as a user edit. */
+  const applyDefinition = (def: FlowDefinition, mode: 'load' | 'step') => {
+    pendingBaselineRef.current = mode;
+    // Deep copy: history snapshots must never share objects with nodes that are later edited.
+    const copy = JSON.parse(JSON.stringify(def)) as FlowDefinition;
+    const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
+      copy,
+      handleOpenEdit,
+      handleDeleteNode,
+      handleSetEntryNode
+    );
+    setNodes(flowNodes);
+    setEdges(generatedEdges);
+    setEntryNodeId(entryId);
+  };
+
   // Load flow & templates
   const loadFlow = async () => {
     if (!id) return;
     setIsLoading(true);
     try {
       const data = await flowsApi.get(id);
-      setFlow(data);
-      const def = data.definition || { entryNodeId: '', nodes: [] };
-      const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
-        def,
-        handleOpenEdit,
-        handleDeleteNode,
-        handleSetEntryNode
-      );
-      setNodes(flowNodes);
-      setEdges(generatedEdges);
-      setEntryNodeId(entryId);
+      applyFlow(data);
+      setHasConflict(false);
+      setSaveState('idle');
+      // The editor opens the draft when there is one, otherwise the live graph.
+      applyDefinition(data.draft_definition || data.definition || { entryNodeId: '', nodes: [] }, 'load');
 
-      await loadAvailableTemplates();
+      await Promise.all([loadAvailableTemplates(), loadAvailableKnowledgeBases(), loadCustomAttributes()]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load flow', 'error');
       navigate('/flows');
@@ -524,6 +780,78 @@ const FlowEditorCanvas: React.FC = () => {
     loadFlow();
   }, [id]);
 
+  // Records undo steps and tracks whether the screen differs from what is saved.
+  useEffect(() => {
+    if (isLoading) return;
+    const definition = serializeGraph();
+    const sig = JSON.stringify(definition);
+    liveSigRef.current = sig;
+
+    const pending = pendingBaselineRef.current;
+    if (pending) {
+      pendingBaselineRef.current = null;
+      lastSigRef.current = sig;
+      if (pending === 'load') {
+        savedSigRef.current = sig;
+        historyRef.current = { stack: [JSON.parse(sig) as FlowDefinition], index: 0 };
+      } else {
+        setEditVersion((version) => version + 1);
+      }
+      setIsDirty(sig !== savedSigRef.current);
+      setHistoryTick((tick) => tick + 1);
+      return;
+    }
+
+    if (sig === lastSigRef.current) return;
+    setIsDirty(sig !== savedSigRef.current);
+    const timer = setTimeout(() => {
+      lastSigRef.current = sig;
+      const { stack, index } = historyRef.current;
+      const nextStack = [...stack.slice(0, index + 1), JSON.parse(sig) as FlowDefinition].slice(-MAX_HISTORY);
+      historyRef.current = { stack: nextStack, index: nextStack.length - 1 };
+      setHistoryTick((tick) => tick + 1);
+      setEditVersion((version) => version + 1);
+    }, HISTORY_RECORD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [isLoading, serializeGraph]);
+
+  // Auto-save the draft shortly after the user stops editing. The live flow is never touched.
+  useEffect(() => {
+    if (!isDirty || hasConflict) return;
+    const timer = setTimeout(() => {
+      void saveDraftRef.current({ silent: true });
+    }, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [editVersion, isDirty, hasConflict]);
+
+  // Warn before closing the tab with edits that are not saved yet.
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty]);
+
+  // Ctrl/Cmd+Z and Ctrl+Y / Ctrl+Shift+Z (not while typing in a field or with a dialog open).
+  const stepHistoryRef = useRef<(direction: -1 | 1) => void>(() => undefined);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      const el = event.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      if (document.body.style.overflow === 'hidden') return; // a modal is open
+      event.preventDefault();
+      stepHistoryRef.current(key === 'y' || event.shiftKey ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Connect port handler
   const onConnect = useCallback(
     (params: Connection) => {
@@ -531,7 +859,21 @@ const FlowEditorCanvas: React.FC = () => {
       if (params.sourceHandle === 'delivered') edgeLabel = 'Delivered';
       else if (params.sourceHandle === 'failed') edgeLabel = 'Failed';
       else if (params.sourceHandle === 'continue') edgeLabel = 'Continue';
-      else if (params.sourceHandle?.startsWith('btn_')) {
+      else if (params.sourceHandle === 'fallback') edgeLabel = 'On Fallback';
+      else if (params.sourceHandle === 'default') edgeLabel = 'Default';
+      else if (params.sourceHandle?.startsWith('intent_')) {
+        const iIdx = Number(params.sourceHandle.replace('intent_', ''));
+        const sourceNode = nodes.find((n) => n.id === params.source)?.data.node;
+        if (sourceNode?.type === 'intent_router' && sourceNode.branches?.[iIdx]) {
+          edgeLabel = `Intent: "${sourceNode.branches[iIdx].intent}"`;
+        }
+      } else if (params.sourceHandle?.startsWith('branch_')) {
+        const bIdx = Number(params.sourceHandle.replace('branch_', ''));
+        const sourceNode = nodes.find((n) => n.id === params.source)?.data.node;
+        if (sourceNode?.type === 'condition' && sourceNode.branches?.[bIdx]) {
+          edgeLabel = `== "${sourceNode.branches[bIdx].equals}"`;
+        }
+      } else if (params.sourceHandle?.startsWith('btn_')) {
         const bIdx = Number(params.sourceHandle.replace('btn_', ''));
         const sourceNode = nodes.find((n) => n.id === params.source)?.data.node;
         if (sourceNode?.type === 'template' && sourceNode.buttons?.[bIdx]) {
@@ -594,6 +936,32 @@ const FlowEditorCanvas: React.FC = () => {
       case 'condition':
         newNodeData = { id: generatedId, type: 'condition', variable: 'userChoice', branches: [{ equals: '1', next: '' }] };
         break;
+      case 'ai_agent':
+        newNodeData = {
+          id: generatedId,
+          type: 'ai_agent',
+          knowledgeBaseId: knowledgeBases[0]?.id || '',
+          queryVariable: 'last_message',
+          prompt: '',
+          saveResponseAs: 'ai_response',
+          sendImmediately: true,
+          fallbackThreshold: 0.2,
+        };
+        break;
+      case 'intent_router':
+        newNodeData = {
+          id: generatedId,
+          type: 'intent_router',
+          inputVariable: 'last_message',
+          branches: [
+            { intent: 'support', next: '' },
+            { intent: 'sales', next: '' },
+          ],
+          default: '',
+          saveIntentAs: 'detected_intent',
+          saveSentimentAs: 'detected_sentiment',
+        };
+        break;
       case 'action':
         newNodeData = { id: generatedId, type: 'action', action: 'webhook', url: 'https://api.example.com/webhook' };
         break;
@@ -642,18 +1010,29 @@ const FlowEditorCanvas: React.FC = () => {
         };
         break;
       case 'template': {
+        if (selectedMetaTemplate && getCarouselComponent(selectedMetaTemplate)) {
+          const carouselError = validateSendCards(selectedMetaTemplate, carouselCards);
+          if (carouselError) {
+            showToast(carouselError, 'error');
+            return;
+          }
+        }
         const pObj: Record<string, string> = {};
         templateParams.forEach((p) => {
           if (p.key.trim() && p.value.trim()) pObj[p.key.trim()] = p.value.trim();
         });
+        const resolvedHeaderVal = templateMedia.headerValue?.trim() || templateHeaderValue.trim() || undefined;
         updatedNode = {
           id: editingNodeId,
           type: 'template',
           templateName: templateName.trim(),
           language: templateLanguage.trim() || 'en_US',
           headerType: templateHeaderType,
-          headerValue: templateHeaderValue.trim() || undefined,
+          headerValue: resolvedHeaderVal,
+          mediaStorageKey: templateMedia.mediaStorageKey,
+          filename: templateMedia.filename,
           templateParams: Object.keys(pObj).length ? pObj : undefined,
+          carouselCards: carouselCards.length > 0 ? carouselCards : undefined,
           buttons: templateButtons.filter((b) => b.buttonText.trim()),
           saveAs: templateSaveAs.trim() || undefined,
           retryConfig,
@@ -697,8 +1076,32 @@ const FlowEditorCanvas: React.FC = () => {
           next: nodeNext.trim() || undefined,
         };
         break;
+      case 'ai_agent':
+        updatedNode = {
+          id: editingNodeId,
+          type: 'ai_agent',
+          knowledgeBaseId: aiKbId.trim() || undefined,
+          queryVariable: aiQueryVar.trim() || 'last_message',
+          prompt: aiPrompt.trim() || undefined,
+          saveResponseAs: aiSaveResponseAs.trim() || 'ai_response',
+          sendImmediately: aiSendImmediately,
+          fallbackThreshold: Number(aiFallbackThreshold) || 0.2,
+          next: nodeNext.trim() || undefined,
+        };
+        break;
+      case 'intent_router':
+        updatedNode = {
+          id: editingNodeId,
+          type: 'intent_router',
+          inputVariable: intentInputVar.trim() || 'last_message',
+          branches: intentBranches.filter((b) => b.intent.trim()),
+          default: intentDefault.trim() || undefined,
+          saveIntentAs: intentSaveIntentAs.trim() || undefined,
+          saveSentimentAs: intentSaveSentimentAs.trim() || undefined,
+        };
+        break;
       case 'handoff':
-        updatedNode = { id: editingNodeId, type: 'handoff' };
+        updatedNode = handoffNodeFromForm(editingNodeId, handoffForm);
         break;
       case 'end':
         updatedNode = { id: editingNodeId, type: 'end' };
@@ -713,85 +1116,294 @@ const FlowEditorCanvas: React.FC = () => {
       )
     );
 
+    // Synchronize ReactFlow visual edges with Next Step & Branch routing configurations
+    setEdges((currentEdges) => {
+      const updatedEdges = currentEdges.filter(
+        (e) =>
+          !(
+            e.source === editingNodeId &&
+            (e.sourceHandle === 'continue' ||
+              e.sourceHandle === 'delivered' ||
+              e.sourceHandle === 'default' ||
+              e.sourceHandle?.startsWith('btn_') ||
+              e.sourceHandle?.startsWith('branch_') ||
+              e.sourceHandle?.startsWith('intent_'))
+          )
+      );
+
+      // 1. Direct Next Step Route (Continue / Default Next Step)
+      if (nodeNext.trim()) {
+        updatedEdges.push({
+          id: `e-${editingNodeId}-continue-${nodeNext.trim()}`,
+          source: editingNodeId,
+          target: nodeNext.trim(),
+          sourceHandle: 'continue',
+          type: 'custom',
+          label: 'Continue',
+        });
+      }
+
+      // 2. Template Quick-Reply Buttons
+      if (nodeType === 'template') {
+        templateButtons.forEach((btn, bIdx) => {
+          if (btn.next?.trim()) {
+            updatedEdges.push({
+              id: `e-${editingNodeId}-btn-${bIdx}-${btn.next.trim()}`,
+              source: editingNodeId,
+              target: btn.next.trim(),
+              sourceHandle: `btn_${bIdx}`,
+              type: 'custom',
+              label: btn.buttonText || `Button ${bIdx + 1}`,
+            });
+          }
+        });
+      }
+
+      // 3. Condition Branches & Default Route
+      if (nodeType === 'condition') {
+        conditionBranches.forEach((br, bIdx) => {
+          if (br.next?.trim()) {
+            updatedEdges.push({
+              id: `e-${editingNodeId}-branch-${bIdx}-${br.next.trim()}`,
+              source: editingNodeId,
+              target: br.next.trim(),
+              sourceHandle: `branch_${bIdx}`,
+              type: 'custom',
+              label: `== "${br.equals}"`,
+            });
+          }
+        });
+        if (conditionDefault.trim()) {
+          updatedEdges.push({
+            id: `e-${editingNodeId}-default-${conditionDefault.trim()}`,
+            source: editingNodeId,
+            target: conditionDefault.trim(),
+            sourceHandle: 'default',
+            type: 'custom',
+            label: 'Default',
+          });
+        }
+      }
+
+      // 4. Intent Router Branches & Default Route
+      if (nodeType === 'intent_router') {
+        intentBranches.forEach((ibr, iIdx) => {
+          if (ibr.next?.trim()) {
+            updatedEdges.push({
+              id: `e-${editingNodeId}-intent-${iIdx}-${ibr.next.trim()}`,
+              source: editingNodeId,
+              target: ibr.next.trim(),
+              sourceHandle: `intent_${iIdx}`,
+              type: 'custom',
+              label: `Intent: "${ibr.intent}"`,
+            });
+          }
+        });
+        if (intentDefault.trim()) {
+          updatedEdges.push({
+            id: `e-${editingNodeId}-default-${intentDefault.trim()}`,
+            source: editingNodeId,
+            target: intentDefault.trim(),
+            sourceHandle: 'default',
+            type: 'custom',
+            label: 'Default',
+          });
+        }
+      }
+
+      return updatedEdges;
+    });
+
     setIsModalOpen(false);
   };
 
-  // Undo / Redo Handlers
-  const handleUndo = () => {
-    if (historyIndex > 0) {
-      isUndoRedoAction.current = true;
-      const target = history[historyIndex - 1];
-      const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
-        { entryNodeId: target.entryNodeId, nodes: target.nodes },
-        handleOpenEdit,
-        handleDeleteNode,
-        handleSetEntryNode
-      );
-      setNodes(flowNodes);
-      setEdges(generatedEdges);
-      setEntryNodeId(entryId);
-      setHistoryIndex(historyIndex - 1);
-    }
-  };
+  // ---- Draft / undo / publish -------------------------------------------------
 
-  const handleRedo = () => {
-    if (historyIndex < history.length - 1) {
-      isUndoRedoAction.current = true;
-      const target = history[historyIndex + 1];
-      const { flowNodes, generatedEdges, entryId } = convertDefToGraph(
-        { entryNodeId: target.entryNodeId, nodes: target.nodes },
-        handleOpenEdit,
-        handleDeleteNode,
-        handleSetEntryNode
-      );
-      setNodes(flowNodes);
-      setEdges(generatedEdges);
-      setEntryNodeId(entryId);
-      setHistoryIndex(historyIndex + 1);
-    }
+  const stepHistory = (direction: -1 | 1) => {
+    const { stack, index } = historyRef.current;
+    // An edit still waiting to be recorded: undo returns to the last recorded step instead of skipping past it.
+    const hasUnrecordedEdit = liveSigRef.current !== lastSigRef.current;
+    const target = direction === -1 && hasUnrecordedEdit ? index : index + direction;
+    if (target < 0 || target >= stack.length) return;
+    historyRef.current = { stack, index: target };
+    applyDefinition(stack[target], 'step');
+    setHistoryTick((tick) => tick + 1);
   };
+  stepHistoryRef.current = stepHistory;
+  const handleUndo = () => stepHistory(-1);
+  const handleRedo = () => stepHistory(1);
 
-  // Save Draft to Backend
-  const handleSaveDraft = async () => {
-    if (!id) return;
+  const persistDraft = async (options: { silent?: boolean; force?: boolean }): Promise<boolean> => {
+    const current = flowRef.current;
+    if (!id || !current) return false;
+    const definition = serializeGraph();
+    const savedSig = JSON.stringify(definition);
+    setSaveState('saving');
     setIsSaving(true);
     try {
-      const def = serializeGraph();
-      const updated = await flowsApi.update(id, def);
-      setFlow(updated);
-      showToast('Draft flow saved successfully!', 'success');
+      const updated = await flowsApi.saveDraft(id, definition, options.force ? undefined : current.updated_at);
+      applyFlow(updated);
+      savedSigRef.current = savedSig;
+      const stillDirty = liveSigRef.current !== savedSig;
+      setIsDirty(stillDirty);
+      setSaveState('saved');
+      setHasConflict(false);
+      if (stillDirty) setEditVersion((version) => version + 1);
+      if (!options.silent) showToast('Draft saved', 'success');
+      return true;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to save flow', 'error');
+      setSaveState('error');
+      if (err instanceof ApiError && err.code === 'FLOW_CONFLICT') {
+        setHasConflict(true);
+        showToast('This flow was changed somewhere else. Reload the latest version or keep yours.', 'error');
+      } else {
+        showToast(err instanceof Error ? err.message : 'Failed to save flow', 'error');
+      }
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Publish Flow
+  // Saves run one after another so an auto-save in flight never races a manual save or a publish.
+  const saveDraft = (options: { silent?: boolean; force?: boolean } = {}): Promise<boolean> => {
+    const next = saveQueueRef.current.then(() => persistDraft(options));
+    saveQueueRef.current = next;
+    return next;
+  };
+  saveDraftRef.current = saveDraft;
+
+  const handleSaveDraft = async () => {
+    const current = flowRef.current;
+    if (current && current.status === 'published' && !isDirty && !current.draft_definition) {
+      showToast('There are no changes to save', 'info');
+      return;
+    }
+    await saveDraft();
+  };
+
+  // Publish: save the latest edits, then show exactly what will change before it goes live.
   const handlePublish = async () => {
+    if (!id) return;
+    if (isDirty && !(await saveDraft({ silent: true }))) return;
+    setIsPublishDialogOpen(true);
+  };
+
+  const handleConfirmPublish = async (note: string) => {
     if (!id) return;
     setIsPublishing(true);
     try {
-      const def = serializeGraph();
-      await flowsApi.update(id, def);
-      const published = await flowsApi.publish(id);
-      setFlow(published);
-      showToast('Flow published successfully! It is now active on channels.', 'success');
+      const published = await flowsApi.publish(id, note || undefined);
+      applyFlow(published);
+      savedSigRef.current = liveSigRef.current;
+      setIsDirty(false);
+      setSaveState('saved');
+      setIsPublishDialogOpen(false);
+      showToast(`Flow published as v${published.version}. It is now live on channels.`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to publish flow', 'error');
+      const details = err instanceof ApiError ? err.details.errors : undefined;
+      const reasons = Array.isArray(details) ? `: ${details.join('; ')}` : '';
+      showToast(
+        err instanceof Error ? `${err.message}${reasons}` : 'Failed to publish flow',
+        'error'
+      );
     } finally {
       setIsPublishing(false);
     }
   };
 
+  const handleDiscardDraft = async () => {
+    if (!id) return;
+    setIsDiscarding(true);
+    try {
+      const live = await flowsApi.discardDraft(id);
+      applyFlow(live);
+      applyDefinition(live.definition, 'load');
+      setIsDiscardModalOpen(false);
+      showToast('Changes discarded. The editor now shows the live version.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to discard changes', 'error');
+    } finally {
+      setIsDiscarding(false);
+    }
+  };
+
+  /** A version was restored from History: it is now the draft, so show it in the editor. */
+  const handleVersionRestored = (restored: Flow) => {
+    applyFlow(restored);
+    applyDefinition(restored.draft_definition || restored.definition, 'load');
+    setIsHistoryOpen(false);
+    showToast('Version restored as a draft. Review it and publish when ready.', 'success');
+  };
+
+  const handleReloadLatest = () => {
+    void loadFlow();
+  };
+
+  const handleKeepMine = () => {
+    setHasConflict(false);
+    void saveDraft({ force: true });
+  };
+
+  // Delete Flow
+  const handleDeleteFlow = async () => {
+    if (!id || !flow) return;
+    setIsDeletingFlow(true);
+    try {
+      await flowsApi.delete(id);
+      showToast(`Flow "${flow.name}" deleted successfully`, 'success');
+      navigate('/flows');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete flow', 'error');
+    } finally {
+      setIsDeletingFlow(false);
+    }
+  };
+
   const isValid = nodes.length > 0 && Boolean(entryNodeId);
 
-  // Helper for live preview body interpolation
+  // What differs from the live version: drives the "Unpublished changes" badge and the New/Edited step badges.
+  const liveDiff = useMemo(
+    () => (flow && flow.status === 'published' ? diffFlowDefinitions(flow.definition, serializeGraph()) : null),
+    [flow, serializeGraph]
+  );
+  const changeBadges = useMemo(() => (liveDiff ? changedNodeBadges(liveDiff) : null), [liveDiff]);
+  const displayNodes = useMemo(
+    () =>
+      !changeBadges || changeBadges.size === 0
+        ? nodes
+        : nodes.map((n) =>
+            changeBadges.has(n.id) ? { ...n, data: { ...n.data, changeBadge: changeBadges.get(n.id) } } : n
+          ),
+    [nodes, changeBadges]
+  );
+  const publishDraft = isPublishDialogOpen ? serializeGraph() : null;
+
+  // Realistic sample interpolation values for smartphone chat simulation
+  const SAMPLE_INTERPOLATION_VALUES: Record<string, string> = {
+    '{{contact.name}}': 'Alex Johnson',
+    '{{contact.phone}}': '+1 (555) 019-2834',
+    '{{contact.email}}': 'alex.johnson@example.com',
+    '{{contact.id}}': 'cnt_89421',
+    '{{last_message}}': 'I would like to check my order status',
+    '{{ai_response}}': 'Your order #ORD-9821 has been shipped via Express delivery!',
+    '{{detected_intent}}': 'order_status',
+    '{{detected_sentiment}}': 'positive',
+    '{{deal.title}}': 'Enterprise Cloud License',
+    '{{deal.value}}': '$12,500.00',
+    '{{deal.stage}}': 'Proposal Sent',
+    '{{contact.attributes.company}}': 'Acme Corp Global',
+    '{{contact.attributes.product}}': 'Smart Analytics Pro',
+    '{{contact.attributes.price}}': '$499.00',
+    '{{contact.attributes.order_id}}': 'ORD-99281',
+  };
+
+  // Helper for live preview body interpolation with Sample Data vs Raw Tags toggle
   const previewBodyText = useMemo(() => {
     const rawBody = selectedMetaTemplate?.components?.find((c) => c.type === 'BODY')?.text;
     if (!rawBody) {
       if (templateName) {
-        return `Hi {{1}}, this is an official update regarding your request.`;
+        return `Hi ${previewMode === 'sample' ? 'Alex Johnson' : '{{1}}'}, this is an official update regarding your request.`;
       }
       return 'Select or enter an approved WhatsApp template to preview the message content.';
     }
@@ -799,10 +1411,23 @@ const FlowEditorCanvas: React.FC = () => {
     let interpolated = rawBody;
     templateParams.forEach((p) => {
       const regex = new RegExp(`\\{\\{\\s*${p.key}\\s*\\}\\}`, 'g');
-      interpolated = interpolated.replace(regex, p.value ? p.value : `[${p.key}]`);
+      let val = p.value;
+      if (previewMode === 'sample') {
+        if (val && SAMPLE_INTERPOLATION_VALUES[val]) {
+          val = SAMPLE_INTERPOLATION_VALUES[val];
+        } else if (val && val.startsWith('{{') && val.endsWith('}}')) {
+          const innerKey = val.slice(2, -2).trim();
+          val = innerKey.replace('contact.attributes.', '').replace('contact.', '').toUpperCase();
+        } else if (!val) {
+          val = `[Param ${p.key}]`;
+        }
+      } else {
+        val = val || `{{${p.key}}}`;
+      }
+      interpolated = interpolated.replace(regex, val);
     });
     return interpolated;
-  }, [selectedMetaTemplate, templateParams, templateName]);
+  }, [selectedMetaTemplate, templateParams, templateName, previewMode]);
 
   const previewFooterText = useMemo(() => {
     return selectedMetaTemplate?.components?.find((c) => c.type === 'FOOTER')?.text;
@@ -824,13 +1449,23 @@ const FlowEditorCanvas: React.FC = () => {
           flowName={flow.name}
           flowStatus={flow.status}
           flowVersion={flow.version || 1}
+          hasUnpublishedChanges={liveDiff?.hasChanges ?? false}
+          isDirty={isDirty}
+          saveState={saveState}
           entryNodeId={entryNodeId}
-          canUndo={historyIndex > 0}
-          canRedo={historyIndex < history.length - 1}
+          canUndo={historyRef.current.index > 0}
+          canRedo={historyRef.current.index < historyRef.current.stack.length - 1}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onSaveDraft={handleSaveDraft}
           onPublish={handlePublish}
+          onDeleteFlow={() => setIsDeleteModalOpen(true)}
+          onOpenHistory={() => setIsHistoryOpen(true)}
+          onDiscardDraft={
+            flow.status === 'published' && (flow.draft_definition || isDirty)
+              ? () => setIsDiscardModalOpen(true)
+              : undefined
+          }
           isSaving={isSaving}
           isPublishing={isPublishing}
           isValid={isValid}
@@ -838,13 +1473,31 @@ const FlowEditorCanvas: React.FC = () => {
           onZoomOut={() => reactFlowInstance.zoomOut()}
           onFitView={() => reactFlowInstance.fitView({ padding: 0.2 })}
           onAddNode={handleAddNewNode}
+          onOpenHelp={() => setIsHelpModalOpen(true)}
         />
       </div>
+
+      {hasConflict && (
+        <div
+          role="alert"
+          className="mx-3 mb-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900"
+        >
+          <span>This flow was changed somewhere else, so your edits were not saved yet.</span>
+          <span className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={handleReloadLatest}>
+              Reload latest (discard my edits)
+            </Button>
+            <Button size="sm" onClick={handleKeepMine}>
+              Keep my version
+            </Button>
+          </span>
+        </div>
+      )}
 
       {/* Main Canvas Area */}
       <div className="flex-1 w-full h-full relative">
         <ReactFlow
-          nodes={nodes}
+          nodes={displayNodes}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -900,8 +1553,8 @@ const FlowEditorCanvas: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={`Configure Node: ${editingNodeId}`}
-        description="Set up step properties, Meta approved WhatsApp templates, delayed queue timers, and retry rules."
-        maxWidth={nodeType === 'template' ? '4xl' : 'lg'}
+        description="Set up step properties, Meta approved WhatsApp templates, AI RAG agents, intent routers, delayed timers, and retry rules."
+        maxWidth={nodeType === 'template' ? '7xl' : (nodeType === 'ai_agent' || nodeType === 'intent_router' ? '4xl' : nodeType === 'handoff' ? '2xl' : 'lg')}
       >
         <form onSubmit={handleSaveModal} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -920,6 +1573,8 @@ const FlowEditorCanvas: React.FC = () => {
                 <option value="wait">Wait / Delay Queue (BullMQ)</option>
                 <option value="input">User Input</option>
                 <option value="condition">Condition Branch</option>
+                <option value="ai_agent">AI Agent (RAG Knowledge Base)</option>
+                <option value="intent_router">Intent Router (NLU / Classification)</option>
                 <option value="action">Webhook Action</option>
                 <option value="handoff">Human Handoff</option>
                 <option value="end">End Flow</option>
@@ -958,7 +1613,7 @@ const FlowEditorCanvas: React.FC = () => {
 
           {/* Form fields: Message */}
           {nodeType === 'message' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
                   Message Text
@@ -968,14 +1623,36 @@ const FlowEditorCanvas: React.FC = () => {
                   placeholder="Hi {{contact.name}}, here is your update..."
                   value={nodeText}
                   onChange={(e) => setNodeText(e.target.value)}
-                  className="w-full rounded-xl border border-gray-200 p-3 text-xs focus:outline-none focus:border-primary-500"
+                  className="w-full rounded-xl border border-gray-200 p-3 text-xs focus:outline-none focus:border-primary-500 font-sans leading-relaxed"
                   required
                 />
               </div>
 
+              {/* Next Step Transition Selector */}
+              <div className="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-200/80 space-y-1.5">
+                <label className="text-xs font-bold text-blue-950 flex items-center gap-1.5 uppercase tracking-wider">
+                  <CornerDownRight className="w-3.5 h-3.5 text-blue-600" /> Next Step (Target Node)
+                </label>
+                <p className="text-[11px] text-blue-800">
+                  Select which node executes next after this message is dispatched (or connect manually on canvas).
+                </p>
+                <select
+                  value={nodeNext}
+                  onChange={(e) => setNodeNext(e.target.value)}
+                  className="w-full rounded-xl border border-blue-200 px-3 py-2 text-xs bg-white font-medium text-gray-800 focus:outline-none focus:border-blue-500 shadow-2xs"
+                >
+                  <option value="">-- Connect on Canvas (No Direct Transition) --</option>
+                  {availableTargetNodes.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      👉 Step: {target.id} ({target.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Automatic Retry on Failure */}
-              <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/60 space-y-2">
-                <span className="text-xs font-bold text-amber-950 flex items-center gap-1">
+              <div className="p-3.5 bg-amber-50/70 rounded-2xl border border-amber-200/60 space-y-2">
+                <span className="text-xs font-bold text-amber-950 flex items-center gap-1 uppercase tracking-wider">
                   <Repeat className="w-3.5 h-3.5 text-amber-600" /> Automatic Retry on Ecosystem Error
                 </span>
                 <div className="grid grid-cols-2 gap-3">
@@ -1095,6 +1772,33 @@ const FlowEditorCanvas: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Next Step (Default Route / On Delivered) */}
+                <div className="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-blue-950 flex items-center gap-1.5 uppercase tracking-wider">
+                      <CornerDownRight className="w-3.5 h-3.5 text-blue-600" /> Next Step (Default / On Delivered)
+                    </label>
+                    <span className="text-[10px] font-mono text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full font-semibold">
+                      Port: continue
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-blue-800">
+                    Determines which step to execute automatically after this template is sent to the recipient (or branch via button clicks below).
+                  </p>
+                  <select
+                    value={nodeNext}
+                    onChange={(e) => setNodeNext(e.target.value)}
+                    className="w-full rounded-xl border border-blue-200 px-3 py-2 text-xs bg-white font-medium text-gray-800 focus:outline-none focus:border-blue-500 shadow-2xs"
+                  >
+                    <option value="">-- Connect on Canvas (No Default Transition) --</option>
+                    {availableTargetNodes.map((target) => (
+                      <option key={target.id} value={target.id}>
+                        👉 Step: {target.id} ({target.type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* 1. Header Component Configuration */}
                 <div className="p-3.5 bg-slate-50 rounded-2xl border border-gray-200/80 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1108,7 +1812,14 @@ const FlowEditorCanvas: React.FC = () => {
                     </span>
                     <select
                       value={templateHeaderType || ''}
-                      onChange={(e) => setTemplateHeaderType(e.target.value ? (e.target.value as any) : undefined)}
+                      onChange={(e) => {
+                        const newType = e.target.value ? (e.target.value as any) : undefined;
+                        setTemplateHeaderType(newType);
+                        if (!newType) {
+                          setTemplateHeaderValue('');
+                          setTemplateMedia({});
+                        }
+                      }}
                       className="rounded-lg border border-gray-200 px-2 py-1 text-xs bg-white font-medium text-gray-700"
                     >
                       <option value="">None (No Header)</option>
@@ -1119,35 +1830,30 @@ const FlowEditorCanvas: React.FC = () => {
                     </select>
                   </div>
 
-                  {templateHeaderType === 'TEXT' && (
-                    <Input
-                      label="Header Text"
-                      placeholder="e.g. Order #{{orderId}} Confirmation"
-                      value={templateHeaderValue}
-                      onChange={(e) => setTemplateHeaderValue(e.target.value)}
-                      helperText="Supports static text or dynamic variables like {{orderId}}"
+                  {templateHeaderType && (
+                    <TemplateMediaUploader
+                      headerType={templateHeaderType}
+                      value={templateMedia}
+                      onChange={(val) => {
+                        setTemplateMedia(val);
+                        setTemplateHeaderValue(val.headerValue || '');
+                      }}
+                      allowVariables={true}
                     />
                   )}
-
-                  {(templateHeaderType === 'IMAGE' ||
-                    templateHeaderType === 'VIDEO' ||
-                    templateHeaderType === 'DOCUMENT') && (
-                    <div className="space-y-1.5">
-                      <Input
-                        label={`${templateHeaderType} Media Link or Variable`}
-                        placeholder="https://example.com/file.jpg or {{deal.invoiceUrl}}"
-                        value={templateHeaderValue}
-                        onChange={(e) => setTemplateHeaderValue(e.target.value)}
-                        helperText={`Direct HTTPS URL or dynamic variable for Meta ${templateHeaderType} delivery.`}
-                      />
-                      <p className="text-[10px] text-gray-500">
-                        {templateHeaderType === 'IMAGE' && 'Supported formats: JPG, PNG (Max 5MB)'}
-                        {templateHeaderType === 'VIDEO' && 'Supported formats: MP4 (Max 16MB)'}
-                        {templateHeaderType === 'DOCUMENT' && 'Supported formats: PDF, DOCX (Max 100MB)'}
-                      </p>
-                    </div>
-                  )}
                 </div>
+
+                {/* Carousel cards: media and values per card */}
+                {selectedMetaTemplate && getCarouselComponent(selectedMetaTemplate) && (
+                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-gray-200/80">
+                    <CarouselSendEditor
+                      template={selectedMetaTemplate}
+                      value={carouselCards}
+                      onChange={setCarouselCards}
+                      allowVariables={true}
+                    />
+                  </div>
+                )}
 
                 {/* 2. Dynamic Body Parameter Mappings */}
                 <div className="p-3.5 bg-slate-50 rounded-2xl border border-gray-200/80 space-y-3">
@@ -1157,7 +1863,7 @@ const FlowEditorCanvas: React.FC = () => {
                         Body Parameters Mapping
                       </span>
                       <p className="text-[11px] text-gray-500">
-                        Map Meta template placeholders ({'{{1}}'}, {'{{2}}'}) to static values or flow variables.
+                        Map Meta template placeholders ({'{{1}}'}, {'{{2}}'}) to contact attributes, custom Excel columns, or flow variables.
                       </p>
                     </div>
                     <button
@@ -1179,95 +1885,225 @@ const FlowEditorCanvas: React.FC = () => {
                       No dynamic parameters in this template body. Click "Add Param" if required.
                     </div>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {templateParams.map((p, idx) => (
-                        <div key={idx} className="flex items-center gap-2 bg-white p-2 rounded-xl border border-gray-100 shadow-2xs">
-                          <div className="w-28 shrink-0">
-                            <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Placeholder</span>
-                            <div className="relative">
-                              <span className="absolute left-2 top-1.5 text-xs text-gray-400 font-mono">{'{{'}</span>
-                              <input
-                                placeholder="1"
-                                value={p.key}
-                                onChange={(e) => {
-                                  const copy = [...templateParams];
-                                  copy[idx].key = e.target.value;
-                                  setTemplateParams(copy);
-                                }}
-                                className="w-full rounded-lg border border-gray-200 pl-6 pr-6 py-1 text-xs font-mono font-bold text-emerald-800 bg-emerald-50/40"
-                              />
-                              <span className="absolute right-2 top-1.5 text-xs text-gray-400 font-mono">{'}}'}</span>
+                        <div key={idx} className="bg-white p-2.5 rounded-xl border border-gray-200/90 shadow-2xs">
+                          <div className="flex items-center gap-2">
+                            <div className="w-28 shrink-0">
+                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Placeholder</span>
+                              <div className="relative">
+                                <span className="absolute left-2 top-1.5 text-xs text-gray-400 font-mono">{'{{'}</span>
+                                <input
+                                  placeholder="1"
+                                  value={p.key}
+                                  onChange={(e) => {
+                                    const copy = [...templateParams];
+                                    copy[idx].key = e.target.value;
+                                    setTemplateParams(copy);
+                                  }}
+                                  className="w-full rounded-lg border border-gray-200 pl-6 pr-6 py-1.5 text-xs font-mono font-bold text-emerald-800 bg-emerald-50/50"
+                                />
+                                <span className="absolute right-2 top-1.5 text-xs text-gray-400 font-mono">{'}}'}</span>
+                              </div>
                             </div>
+                            <div className="flex-1">
+                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Mapped Attribute / Value</span>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  placeholder="e.g. {{contact.name}} or static text"
+                                  value={p.value}
+                                  onChange={(e) => {
+                                    const copy = [...templateParams];
+                                    copy[idx].value = e.target.value;
+                                    setTemplateParams(copy);
+                                  }}
+                                  className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-primary-500 font-mono"
+                                />
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    if (!e.target.value) return;
+                                    const copy = [...templateParams];
+                                    copy[idx].value = e.target.value;
+                                    setTemplateParams(copy);
+                                  }}
+                                  className="rounded-lg border border-primary-200 bg-primary-50/70 hover:bg-primary-100 text-primary-800 text-xs py-1.5 px-2 font-medium cursor-pointer transition-colors max-w-[170px]"
+                                  title="Pick variable from contacts, custom attributes or flow state"
+                                >
+                                  <option value="">⚡ Select Variable...</option>
+                                  <optgroup label="👤 Contact Core">
+                                    <option value="{{contact.name}}">Name (&#123;&#123;contact.name&#125;&#125;)</option>
+                                    <option value="{{contact.phone}}">Phone (&#123;&#123;contact.phone&#125;&#125;)</option>
+                                    <option value="{{contact.email}}">Email (&#123;&#123;contact.email&#125;&#125;)</option>
+                                    <option value="{{contact.id}}">Contact ID (&#123;&#123;contact.id&#125;&#125;)</option>
+                                  </optgroup>
+                                  <optgroup label="📊 Custom Attributes (Excel/CSV)">
+                                    {customAttrKeys.length > 0 ? (
+                                      customAttrKeys.map((k) => (
+                                        <option key={k} value={`{{contact.attributes.${k}}}`}>
+                                          {k.toUpperCase()} (&#123;&#123;contact.attributes.{k}&#125;&#125;)
+                                        </option>
+                                      ))
+                                    ) : (
+                                      <>
+                                        <option value="{{contact.attributes.company}}">Company (&#123;&#123;contact.attributes.company&#125;&#125;)</option>
+                                        <option value="{{contact.attributes.product}}">Product (&#123;&#123;contact.attributes.product&#125;&#125;)</option>
+                                        <option value="{{contact.attributes.price}}">Price (&#123;&#123;contact.attributes.price&#125;&#125;)</option>
+                                        <option value="{{contact.attributes.order_id}}">Order ID (&#123;&#123;contact.attributes.order_id&#125;&#125;)</option>
+                                      </>
+                                    )}
+                                  </optgroup>
+                                  <optgroup label="🤖 AI & Flow Runtime">
+                                    <option value="{{last_message}}">Last Message (&#123;&#123;last_message&#125;&#125;)</option>
+                                    <option value="{{ai_response}}">AI Response (&#123;&#123;ai_response&#125;&#125;)</option>
+                                    <option value="{{detected_intent}}">Detected Intent (&#123;&#123;detected_intent&#125;&#125;)</option>
+                                    <option value="{{detected_sentiment}}">Detected Sentiment (&#123;&#123;detected_sentiment&#125;&#125;)</option>
+                                  </optgroup>
+                                  <optgroup label="💼 CRM Deals">
+                                    <option value="{{deal.title}}">Deal Title (&#123;&#123;deal.title&#125;&#125;)</option>
+                                    <option value="{{deal.value}}">Deal Value (&#123;&#123;deal.value&#125;&#125;)</option>
+                                    <option value="{{deal.stage}}">Deal Stage (&#123;&#123;deal.stage&#125;&#125;)</option>
+                                  </optgroup>
+                                </select>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setTemplateParams(templateParams.filter((_, i) => i !== idx))}
+                              className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors mt-3"
+                              title="Remove parameter"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
-                          <div className="flex-1">
-                            <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Value / Flow Variable</span>
-                            <input
-                              placeholder="e.g. {{contact.name}} or 49.99"
-                              value={p.value}
-                              onChange={(e) => {
-                                const copy = [...templateParams];
-                                copy[idx].value = e.target.value;
-                                setTemplateParams(copy);
-                              }}
-                              className="w-full rounded-lg border border-gray-200 px-2.5 py-1 text-xs bg-white focus:outline-none focus:border-primary-500"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setTemplateParams(templateParams.filter((_, i) => i !== idx))}
-                            className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors mt-3"
-                            title="Remove parameter"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
                         </div>
                       ))}
 
                       {/* Quick Variable Inserts */}
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <span className="text-[10px] text-gray-400 font-medium">Quick Insert:</span>
-                        {['{{contact.name}}', '{{contact.email}}', '{{deal.title}}', '{{deal.value}}'].map((v) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => {
-                              const emptyIdx = templateParams.findIndex((p) => !p.value);
-                              if (emptyIdx !== -1) {
-                                const copy = [...templateParams];
-                                copy[emptyIdx].value = v;
-                                setTemplateParams(copy);
-                              } else {
-                                setTemplateParams([
-                                  ...templateParams,
-                                  { key: String(templateParams.length + 1), value: v },
-                                ]);
-                              }
-                            }}
-                            className="text-[10px] font-mono bg-gray-100 hover:bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded transition-colors"
-                          >
-                            {v}
-                          </button>
-                        ))}
+                      <div className="p-2.5 bg-white rounded-xl border border-gray-200/70 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-gray-500 font-medium">
+                          <span>Quick Insert Pills:</span>
+                          <span className="text-[10px] text-gray-400">Click to fill next empty parameter</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {/* Core Contact */}
+                          {['{{contact.name}}', '{{contact.phone}}', '{{contact.email}}'].map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => {
+                                const emptyIdx = templateParams.findIndex((p) => !p.value);
+                                if (emptyIdx !== -1) {
+                                  const copy = [...templateParams];
+                                  copy[emptyIdx].value = v;
+                                  setTemplateParams(copy);
+                                } else {
+                                  setTemplateParams([
+                                    ...templateParams,
+                                    { key: String(templateParams.length + 1), value: v },
+                                  ]);
+                                }
+                              }}
+                              className="text-[10px] font-mono bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 transition-colors"
+                            >
+                              {v}
+                            </button>
+                          ))}
+
+                          {/* Custom Attributes from Excel */}
+                          {customAttrKeys.length > 0
+                            ? customAttrKeys.slice(0, 5).map((k) => {
+                                const val = `{{contact.attributes.${k}}}`;
+                                return (
+                                  <button
+                                    key={k}
+                                    type="button"
+                                    onClick={() => {
+                                      const emptyIdx = templateParams.findIndex((p) => !p.value);
+                                      if (emptyIdx !== -1) {
+                                        const copy = [...templateParams];
+                                        copy[emptyIdx].value = val;
+                                        setTemplateParams(copy);
+                                      } else {
+                                        setTemplateParams([
+                                          ...templateParams,
+                                          { key: String(templateParams.length + 1), value: val },
+                                        ]);
+                                      }
+                                    }}
+                                    className="text-[10px] font-mono bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md border border-emerald-200 transition-colors"
+                                  >
+                                    {val}
+                                  </button>
+                                );
+                              })
+                            : ['{{contact.attributes.company}}', '{{contact.attributes.price}}', '{{contact.attributes.product}}'].map((v) => (
+                                <button
+                                  key={v}
+                                  type="button"
+                                  onClick={() => {
+                                    const emptyIdx = templateParams.findIndex((p) => !p.value);
+                                    if (emptyIdx !== -1) {
+                                      const copy = [...templateParams];
+                                      copy[emptyIdx].value = v;
+                                      setTemplateParams(copy);
+                                    } else {
+                                      setTemplateParams([
+                                        ...templateParams,
+                                        { key: String(templateParams.length + 1), value: v },
+                                      ]);
+                                    }
+                                  }}
+                                  className="text-[10px] font-mono bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md border border-emerald-200 transition-colors"
+                                >
+                                  {v}
+                                </button>
+                              ))}
+
+                          {/* Flow / CRM */}
+                          {['{{last_message}}', '{{ai_response}}', '{{deal.title}}', '{{deal.value}}'].map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => {
+                                const emptyIdx = templateParams.findIndex((p) => !p.value);
+                                if (emptyIdx !== -1) {
+                                  const copy = [...templateParams];
+                                  copy[emptyIdx].value = v;
+                                  setTemplateParams(copy);
+                                } else {
+                                  setTemplateParams([
+                                    ...templateParams,
+                                    { key: String(templateParams.length + 1), value: v },
+                                  ]);
+                                }
+                              }}
+                              className="text-[10px] font-mono bg-purple-50 hover:bg-purple-100 text-purple-700 px-2 py-0.5 rounded-md border border-purple-200 transition-colors"
+                            >
+                              {v}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* 3. Quick-Reply Button Ports */}
+                {/* 3. Quick-Reply Button Routing Ports */}
                 <div className="p-3.5 bg-purple-50/60 rounded-2xl border border-purple-200/80 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
                       <span className="text-xs font-bold text-purple-950 flex items-center gap-1 uppercase tracking-wider">
-                        <MousePointerClick className="w-3.5 h-3.5 text-purple-600" /> Quick-Reply Button Ports
+                        <MousePointerClick className="w-3.5 h-3.5 text-purple-600" /> Quick-Reply Button Routing
                       </span>
                       <p className="text-[11px] text-purple-800">
-                        Each button exposes an interactive output handle (<code>btn_0</code>, <code>btn_1</code>) on canvas.
+                        Configure interactive quick-reply buttons and assign target destination steps for each branch.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setTemplateButtons([...templateButtons, { buttonText: '', next: '' }])}
-                      className="text-xs text-purple-700 hover:text-purple-900 font-semibold flex items-center gap-1 bg-purple-100 px-2 py-1 rounded-lg transition-colors"
+                      className="text-xs text-purple-700 hover:text-purple-900 font-semibold flex items-center gap-1 bg-purple-100 px-2.5 py-1 rounded-lg transition-colors shadow-2xs"
                     >
                       <Plus className="w-3.5 h-3.5" /> Add Button
                     </button>
@@ -1278,29 +2114,55 @@ const FlowEditorCanvas: React.FC = () => {
                       No interactive quick-reply buttons configured for this template.
                     </div>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {templateButtons.map((btn, idx) => (
-                        <div key={idx} className="flex items-center gap-2 bg-white p-2 rounded-xl border border-purple-100 shadow-2xs">
-                          <span className="text-xs font-mono font-bold text-purple-700 px-1.5 py-0.5 rounded bg-purple-50 shrink-0">
-                            Port: btn_{idx}
-                          </span>
-                          <input
-                            placeholder="Button Text (e.g. Yes, Confirm Order)"
-                            value={btn.buttonText}
-                            onChange={(e) => {
-                              const copy = [...templateButtons];
-                              copy[idx].buttonText = e.target.value;
-                              setTemplateButtons(copy);
-                            }}
-                            className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs bg-white focus:outline-none focus:border-purple-500 font-medium"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setTemplateButtons(templateButtons.filter((_, i) => i !== idx))}
-                            className="p-1 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                        <div key={idx} className="bg-white p-2.5 rounded-xl border border-purple-100 shadow-2xs space-y-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono font-bold text-purple-700 px-2 py-1 rounded-lg bg-purple-50 shrink-0 border border-purple-200/60">
+                              Port: btn_{idx}
+                            </span>
+                            <input
+                              placeholder="Button Text (e.g. Yes, Confirm Order)"
+                              value={btn.buttonText}
+                              onChange={(e) => {
+                                const copy = [...templateButtons];
+                                copy[idx].buttonText = e.target.value;
+                                setTemplateButtons(copy);
+                              }}
+                              className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-purple-500 font-medium"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setTemplateButtons(templateButtons.filter((_, i) => i !== idx))}
+                              className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
+                              title="Remove button"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          {/* Target Node Selector for this button */}
+                          <div className="flex items-center gap-2 pt-1 border-t border-purple-50">
+                            <span className="text-[10px] font-semibold text-purple-900 shrink-0 flex items-center gap-1">
+                              <CornerDownRight className="w-3 h-3 text-purple-600" /> On Tap Route To:
+                            </span>
+                            <select
+                              value={btn.next || ''}
+                              onChange={(e) => {
+                                const copy = [...templateButtons];
+                                copy[idx].next = e.target.value;
+                                setTemplateButtons(copy);
+                              }}
+                              className="flex-1 rounded-lg border border-purple-200 px-2.5 py-1 text-xs bg-purple-50/40 text-gray-800 font-medium focus:outline-none focus:border-purple-500"
+                            >
+                              <option value="">-- Connect on Canvas (Port btn_{idx}) --</option>
+                              {availableTargetNodes.map((target) => (
+                                <option key={target.id} value={target.id}>
+                                  👉 Step: {target.id} ({target.type})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1334,43 +2196,84 @@ const FlowEditorCanvas: React.FC = () => {
                 </div>
               </div>
 
-              {/* Right Column: Live WhatsApp Chat Bubble Preview */}
+              {/* Right Column: Live WhatsApp Smartphone Chat Bubble Preview */}
               <div className="lg:col-span-5 flex flex-col items-center">
-                <div className="w-full sticky top-0 bg-[#efeae2] rounded-3xl p-4 border border-gray-300 shadow-inner flex flex-col space-y-3 min-h-[460px]">
-                  {/* WhatsApp Simulation Top Header */}
-                  <div className="bg-[#008069] text-white p-2.5 rounded-2xl flex items-center justify-between shadow-xs">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-xs border border-white/30">
-                        WA
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1">
-                          <span className="text-xs font-bold">Business WhatsApp</span>
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 fill-emerald-400" />
-                        </div>
-                        <span className="text-[9px] text-emerald-100">Official Business Account</span>
-                      </div>
+                <div className="w-full sticky top-0 bg-[#efeae2] rounded-3xl p-4 border border-gray-300 shadow-inner flex flex-col space-y-3 min-h-[520px]">
+                  {/* Smartphone Top Status Bar */}
+                  <div className="flex items-center justify-between px-2 pt-1 pb-1 text-gray-600">
+                    <span className="text-[11px] font-bold tracking-tight">9:41 AM</span>
+                    <div className="flex items-center gap-1.5">
+                      <Signal className="w-3.5 h-3.5 text-gray-600" />
+                      <Wifi className="w-3.5 h-3.5 text-gray-600" />
+                      <Battery className="w-4 h-4 text-emerald-600 fill-emerald-500" />
                     </div>
-                    <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-mono font-medium">
-                      PREVIEW
-                    </span>
+                  </div>
+
+                  {/* WhatsApp Simulation Top Header with Mode Switcher */}
+                  <div className="bg-[#008069] text-white p-3 rounded-2xl flex flex-col space-y-2 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-xs border border-white/30 text-white">
+                          WA
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs font-bold">Business WhatsApp</span>
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 fill-emerald-400" />
+                          </div>
+                          <span className="text-[9px] text-emerald-100">Official Business Account</span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-mono font-medium">
+                        PREVIEW
+                      </span>
+                    </div>
+
+                    {/* Preview Mode Switcher (Sample Data vs Raw Tags) */}
+                    <div className="flex items-center bg-emerald-900/40 p-0.5 rounded-xl text-[10px] font-medium border border-emerald-700/50">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode('sample')}
+                        className={`flex-1 py-1 px-2 rounded-lg flex items-center justify-center gap-1 transition-all ${
+                          previewMode === 'sample'
+                            ? 'bg-white text-emerald-950 font-bold shadow-xs'
+                            : 'text-emerald-100 hover:text-white'
+                        }`}
+                      >
+                        <Sparkles className="w-3 h-3" /> Sample Data
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode('raw')}
+                        className={`flex-1 py-1 px-2 rounded-lg flex items-center justify-center gap-1 transition-all ${
+                          previewMode === 'raw'
+                            ? 'bg-white text-emerald-950 font-bold shadow-xs'
+                            : 'text-emerald-100 hover:text-white'
+                        }`}
+                      >
+                        <Eye className="w-3 h-3" /> Raw Tags
+                      </button>
+                    </div>
                   </div>
 
                   {/* WhatsApp Message Bubble Container */}
                   <div className="flex-1 flex flex-col justify-start space-y-2 overflow-y-auto">
-                    <div className="self-start max-w-[94%] bg-white rounded-2xl rounded-tl-xs shadow-md border border-gray-200/60 overflow-hidden">
+                    <div className="self-start max-w-[96%] bg-white rounded-2xl rounded-tl-xs shadow-md border border-gray-200/60 overflow-hidden">
                       {/* Media or Text Header Preview */}
-                      {templateHeaderType === 'TEXT' && templateHeaderValue && (
+                      {templateHeaderType === 'TEXT' && (templateMedia.headerValue || templateHeaderValue) && (
                         <div className="p-3 pb-1 font-bold text-xs text-gray-900 border-b border-gray-100">
-                          {templateHeaderValue}
+                          {templateMedia.headerValue || templateHeaderValue}
                         </div>
                       )}
 
                       {templateHeaderType === 'IMAGE' && (
                         <div className="bg-emerald-950/10 flex flex-col items-center justify-center min-h-[120px] p-2 text-center border-b border-gray-100">
-                          {templateHeaderValue && (templateHeaderValue.startsWith('http://') || templateHeaderValue.startsWith('https://')) ? (
+                          {(templateMedia.headerValue || templateHeaderValue) &&
+                          ((templateMedia.headerValue || templateHeaderValue).startsWith('http://') ||
+                            (templateMedia.headerValue || templateHeaderValue).startsWith('https://') ||
+                            (templateMedia.headerValue || templateHeaderValue).startsWith('/api/')) ? (
                             <img
-                              src={templateHeaderValue}
+                              src={templateMedia.headerValue || templateHeaderValue}
                               alt="Header Preview"
                               className="w-full h-32 object-cover rounded-lg"
                               onError={(e) => {
@@ -1382,7 +2285,7 @@ const FlowEditorCanvas: React.FC = () => {
                               <ImageIcon className="w-8 h-8 opacity-70" />
                               <span className="text-[11px] font-semibold">Image Header</span>
                               <span className="text-[9px] font-mono text-gray-600 truncate max-w-[200px]">
-                                {templateHeaderValue || '{{variable}} or image link'}
+                                {templateMedia.headerValue || templateHeaderValue || '{{variable}} or uploaded image'}
                               </span>
                             </div>
                           )}
@@ -1394,7 +2297,7 @@ const FlowEditorCanvas: React.FC = () => {
                           <Video className="w-8 h-8 opacity-70 mb-1" />
                           <span className="text-[11px] font-semibold">Video Header Attachment</span>
                           <span className="text-[9px] font-mono text-gray-600 truncate max-w-[200px]">
-                            {templateHeaderValue || '{{videoUrl}}'}
+                            {templateMedia.filename ? `📎 ${templateMedia.filename}` : templateMedia.headerValue || templateHeaderValue || '{{videoUrl}}'}
                           </span>
                         </div>
                       )}
@@ -1403,9 +2306,11 @@ const FlowEditorCanvas: React.FC = () => {
                         <div className="bg-amber-950/10 flex items-center gap-2 p-3 border-b border-gray-100 text-amber-950">
                           <File className="w-7 h-7 text-amber-700 shrink-0" />
                           <div className="overflow-hidden">
-                            <span className="text-xs font-bold truncate block">PDF Document</span>
+                            <span className="text-xs font-bold truncate block">
+                              {templateMedia.filename || 'PDF Document'}
+                            </span>
                             <span className="text-[10px] font-mono text-gray-600 truncate block">
-                              {templateHeaderValue || '{{invoicePdfUrl}}'}
+                              {templateMedia.headerValue || templateHeaderValue || '{{invoicePdfUrl}}'}
                             </span>
                           </div>
                         </div>
@@ -1429,20 +2334,42 @@ const FlowEditorCanvas: React.FC = () => {
                         <CheckCheck className="w-3.5 h-3.5 text-sky-500" />
                       </div>
 
-                      {/* Buttons in Message Bubble */}
+                      {/* Quick-Reply Buttons in Message Bubble with Routing Badges */}
                       {templateButtons.length > 0 && (
                         <div className="border-t border-gray-100 divide-y divide-gray-100 bg-gray-50/50">
                           {templateButtons.map((b, i) => (
                             <div
                               key={i}
-                              className="py-2 px-3 text-center text-xs font-semibold text-sky-600 flex items-center justify-center gap-1.5"
+                              className="py-2 px-3 text-center text-xs font-semibold text-sky-600 flex items-center justify-between gap-1.5"
                             >
-                              <MousePointerClick className="w-3.5 h-3.5 text-sky-500" />
-                              <span>{b.buttonText || `Button ${i + 1}`}</span>
+                              <div className="flex items-center gap-1.5">
+                                <MousePointerClick className="w-3.5 h-3.5 text-sky-500" />
+                                <span>{b.buttonText || `Button ${i + 1}`}</span>
+                              </div>
+                              {b.next ? (
+                                <span className="text-[9px] font-mono text-purple-700 bg-purple-100/80 px-1.5 py-0.5 rounded font-bold">
+                                  → {b.next}
+                                </span>
+                              ) : (
+                                <span className="text-[9px] text-gray-400 font-normal">
+                                  Port: btn_{i}
+                                </span>
+                              )}
                             </div>
                           ))}
                         </div>
                       )}
+                    </div>
+
+                    {/* Default Route Info Tag */}
+                    <div className="flex items-center justify-center gap-1.5 text-[10px] font-medium text-gray-500 pt-1">
+                      <CornerDownRight className="w-3 h-3 text-blue-500" />
+                      <span>
+                        Default Next Step:{' '}
+                        <strong className="text-blue-700 font-mono">
+                          {nodeNext || 'Canvas Connection'}
+                        </strong>
+                      </span>
                     </div>
                   </div>
 
@@ -1454,46 +2381,75 @@ const FlowEditorCanvas: React.FC = () => {
             </div>
           )}
 
+          {/* Form fields: Human Handoff */}
+          {nodeType === 'handoff' && <HandoffNodeFields value={handoffForm} onChange={setHandoffForm} />}
+
           {/* Form fields: Wait Node */}
           {nodeType === 'wait' && (
-            <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200/80 space-y-3">
-              <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-amber-600" /> BullMQ Delayed Execution Timer
-              </span>
-              <p className="text-xs text-amber-900">
-                Pushes the execution task into Redis delayed queue. When the timer expires, the worker awakens the flow.
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                <Input
-                  label="Duration Value"
-                  type="number"
-                  min="1"
-                  value={nodeWaitDuration}
-                  onChange={(e) => setNodeWaitDuration(Number(e.target.value))}
-                  required
-                />
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Unit
-                  </label>
-                  <select
-                    value={nodeWaitUnit}
-                    onChange={(e) => setNodeWaitUnit(e.target.value as any)}
-                    className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white"
-                  >
-                    <option value="seconds">Seconds</option>
-                    <option value="minutes">Minutes</option>
-                    <option value="hours">Hours (e.g. 1 hour = 3600s)</option>
-                    <option value="days">Days</option>
-                  </select>
+            <div className="space-y-4">
+              <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200/80 space-y-3">
+                <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-amber-600" /> BullMQ Delayed Execution Timer
+                </span>
+                <p className="text-xs text-amber-900">
+                  Pushes the execution task into Redis delayed queue. When the timer expires, the worker awakens the flow.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    label="Duration Value"
+                    type="number"
+                    min="1"
+                    value={nodeWaitDuration}
+                    onChange={(e) => setNodeWaitDuration(Number(e.target.value))}
+                    required
+                  />
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                      Unit
+                    </label>
+                    <select
+                      value={nodeWaitUnit}
+                      onChange={(e) => setNodeWaitUnit(e.target.value as any)}
+                      className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white font-medium"
+                    >
+                      <option value="seconds">Seconds</option>
+                      <option value="minutes">Minutes</option>
+                      <option value="hours">Hours (e.g. 1 hour = 3600s)</option>
+                      <option value="days">Days</option>
+                    </select>
+                  </div>
                 </div>
+              </div>
+
+              {/* Next Step Transition Selector */}
+              <div className="p-3.5 bg-amber-50/60 rounded-2xl border border-amber-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-amber-950 flex items-center gap-1 uppercase tracking-wider">
+                    <CornerDownRight className="w-3.5 h-3.5 text-amber-600" /> After Delay Route To
+                  </span>
+                  <span className="text-[10px] font-mono text-amber-800 bg-amber-100/70 px-2 py-0.5 rounded font-bold">
+                    Port: continue
+                  </span>
+                </div>
+                <select
+                  value={nodeNext}
+                  onChange={(e) => setNodeNext(e.target.value)}
+                  className="w-full rounded-xl border border-amber-200 px-3 py-2 text-xs bg-white text-gray-900 font-medium focus:outline-none focus:border-amber-500"
+                >
+                  <option value="">-- Connect visually on Canvas or select target step --</option>
+                  {availableTargetNodes.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      👉 Step: {target.id} ({target.type})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           )}
 
           {/* Form fields: Input */}
           {nodeType === 'input' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <Input
                 label="Prompt Question"
                 placeholder="What is your email address?"
@@ -1508,64 +2464,445 @@ const FlowEditorCanvas: React.FC = () => {
                 onChange={(e) => setNodeSaveAs(e.target.value)}
                 required
               />
+
+              {/* Next Step Transition Selector */}
+              <div className="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-blue-950 flex items-center gap-1 uppercase tracking-wider">
+                    <CornerDownRight className="w-3.5 h-3.5 text-blue-600" /> After Answer Received Route To
+                  </span>
+                  <span className="text-[10px] font-mono text-blue-800 bg-blue-100/70 px-2 py-0.5 rounded font-bold">
+                    Port: continue
+                  </span>
+                </div>
+                <select
+                  value={nodeNext}
+                  onChange={(e) => setNodeNext(e.target.value)}
+                  className="w-full rounded-xl border border-blue-200 px-3 py-2 text-xs bg-white text-gray-900 font-medium focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">-- Connect visually on Canvas or select target step --</option>
+                  {availableTargetNodes.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      👉 Step: {target.id} ({target.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
 
           {/* Form fields: Condition */}
           {nodeType === 'condition' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <Input
                 label="Variable Name to Evaluate"
                 placeholder="e.g. userChoice"
                 value={conditionVar}
                 onChange={(e) => setConditionVar(e.target.value)}
                 required
+                helperText="Flow context variable name to inspect"
               />
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-gray-700">Branch Equality Rules</span>
+                  <span className="text-xs font-bold text-gray-700 uppercase tracking-wider">Branch Equality Rules</span>
                   <button
                     type="button"
                     onClick={() => setConditionBranches([...conditionBranches, { equals: '', next: '' }])}
-                    className="text-xs text-primary-600 font-semibold"
+                    className="text-xs text-primary-600 hover:text-primary-700 font-semibold flex items-center gap-1"
                   >
-                    + Add Branch
+                    <Plus className="w-3.5 h-3.5" /> Add Branch
                   </button>
                 </div>
                 {conditionBranches.map((b, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input
-                      placeholder="Equals (e.g. Yes)"
-                      value={b.equals}
-                      onChange={(e) => {
-                        const copy = [...conditionBranches];
-                        copy[idx].equals = e.target.value;
-                        setConditionBranches(copy);
-                      }}
-                      className="flex-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs bg-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setConditionBranches(conditionBranches.filter((_, i) => i !== idx))}
-                      className="p-1 text-gray-400 hover:text-rose-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  <div key={idx} className="bg-gray-50 p-2.5 rounded-xl border border-gray-200 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono font-bold text-gray-700 px-2 py-1 rounded-lg bg-white shrink-0 border border-gray-200">
+                        Port: branch_{idx}
+                      </span>
+                      <input
+                        placeholder="Value to match (e.g. Yes, 1, confirm)"
+                        value={b.equals}
+                        onChange={(e) => {
+                          const copy = [...conditionBranches];
+                          copy[idx].equals = e.target.value;
+                          setConditionBranches(copy);
+                        }}
+                        className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none font-medium"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setConditionBranches(conditionBranches.filter((_, i) => i !== idx))}
+                        className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
+                        title="Remove branch"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1 border-t border-gray-200/60">
+                      <span className="text-[10px] font-semibold text-gray-700 shrink-0 flex items-center gap-1">
+                        <CornerDownRight className="w-3 h-3 text-emerald-600" /> If Matches Route To:
+                      </span>
+                      <select
+                        value={b.next || ''}
+                        onChange={(e) => {
+                          const copy = [...conditionBranches];
+                          copy[idx].next = e.target.value;
+                          setConditionBranches(copy);
+                        }}
+                        className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs bg-white text-gray-800 font-medium focus:outline-none"
+                      >
+                        <option value="">-- Connect on Canvas (Port branch_{idx}) --</option>
+                        {availableTargetNodes.map((target) => (
+                          <option key={target.id} value={target.id}>
+                            👉 Step: {target.id} ({target.type})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Default / Else Fallback */}
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-700 flex items-center gap-1">
+                    <CornerDownRight className="w-3.5 h-3.5 text-gray-500" /> Default (Else / No Match)
+                  </span>
+                  <span className="text-[10px] font-mono text-gray-600 bg-gray-200/70 px-2 py-0.5 rounded font-bold">
+                    Port: default
+                  </span>
+                </div>
+                <select
+                  value={conditionDefault}
+                  onChange={(e) => setConditionDefault(e.target.value)}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs bg-white text-gray-800 font-medium focus:outline-none"
+                >
+                  <option value="">-- Connect on Canvas (Port default) or select target step --</option>
+                  {availableTargetNodes.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      👉 Step: {target.id} ({target.type})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           )}
 
           {/* Form fields: Action */}
           {nodeType === 'action' && (
-            <Input
-              label="Webhook URL"
-              placeholder="https://api.example.com/webhook"
-              value={nodeUrl}
-              onChange={(e) => setNodeUrl(e.target.value)}
-              required
-            />
+            <div className="space-y-4">
+              <Input
+                label="Webhook URL"
+                placeholder="https://api.example.com/webhook"
+                value={nodeUrl}
+                onChange={(e) => setNodeUrl(e.target.value)}
+                required
+              />
+
+              {/* Next Step Transition Selector */}
+              <div className="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-blue-950 flex items-center gap-1 uppercase tracking-wider">
+                    <CornerDownRight className="w-3.5 h-3.5 text-blue-600" /> On Webhook Success Route To
+                  </span>
+                  <span className="text-[10px] font-mono text-blue-800 bg-blue-100/70 px-2 py-0.5 rounded font-bold">
+                    Port: continue
+                  </span>
+                </div>
+                <select
+                  value={nodeNext}
+                  onChange={(e) => setNodeNext(e.target.value)}
+                  className="w-full rounded-xl border border-blue-200 px-3 py-2 text-xs bg-white text-gray-900 font-medium focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">-- Connect visually on Canvas or select target step --</option>
+                  {availableTargetNodes.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      👉 Step: {target.id} ({target.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Form fields: AI Agent (RAG Knowledge Base) */}
+          {nodeType === 'ai_agent' && (
+            <div className="space-y-4">
+              <div className="p-3 bg-violet-50/80 rounded-2xl border border-violet-200/80 space-y-1">
+                <div className="flex items-center gap-2 text-violet-900 font-bold text-xs">
+                  <Brain className="w-4 h-4 text-violet-600" />
+                  RAG Knowledge Base Agent
+                </div>
+                <p className="text-[11px] text-violet-700">
+                  Retrieves semantic context chunks from your vector knowledge base and generates an AI answer using Claude/GPT.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Knowledge Base Source <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={aiKbId}
+                  onChange={(e) => setAiKbId(e.target.value)}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs bg-white focus:outline-hidden focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600"
+                >
+                  <option value="">-- Select Knowledge Base --</option>
+                  {knowledgeBases.map((kb) => (
+                    <option key={kb.id} value={kb.id}>
+                      {kb.name} ({kb.documentCount || 0} docs, {kb.embeddingModel || 'text-embedding-3-small'})
+                    </option>
+                  ))}
+                </select>
+                {knowledgeBases.length === 0 && !isLoadingKBs && (
+                  <p className="text-[11px] text-amber-700 mt-1">
+                    No knowledge bases found. You can create one in{' '}
+                    <a href="/knowledge-bases" target="_blank" rel="noreferrer" className="underline font-semibold">
+                      AI Knowledge Base
+                    </a>.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Query Variable"
+                  placeholder="last_message"
+                  value={aiQueryVar}
+                  onChange={(e) => setAiQueryVar(e.target.value)}
+                  helperText="Variable containing user question"
+                />
+                <Input
+                  label="Save Response As"
+                  placeholder="ai_response"
+                  value={aiSaveResponseAs}
+                  onChange={(e) => setAiSaveResponseAs(e.target.value)}
+                  helperText="Stores AI output in flow context"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  System Persona & Prompt Override (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="You are a helpful customer support agent for our company. Keep answers concise, polite, and directly address customer questions using the knowledge base context."
+                  className="w-full rounded-xl border border-gray-200 p-2.5 text-xs focus:outline-hidden focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600"
+                />
+                <p className="text-[10px] text-gray-400 mt-0.5">
+                  Leave blank to use default knowledge base system instructions.
+                </p>
+              </div>
+
+              {/* Next Step Transition Selector */}
+              <div className="p-3.5 bg-violet-50/60 rounded-2xl border border-violet-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-violet-950 flex items-center gap-1 uppercase tracking-wider">
+                    <CornerDownRight className="w-3.5 h-3.5 text-violet-600" /> On Answer Generated Route To
+                  </span>
+                  <span className="text-[10px] font-mono text-violet-800 bg-violet-100/70 px-2 py-0.5 rounded font-bold">
+                    Port: continue
+                  </span>
+                </div>
+                <select
+                  value={nodeNext}
+                  onChange={(e) => setNodeNext(e.target.value)}
+                  className="w-full rounded-xl border border-violet-200 px-3 py-2 text-xs bg-white text-gray-900 font-medium focus:outline-none focus:border-violet-500"
+                >
+                  <option value="">-- Connect visually on Canvas or select target step --</option>
+                  {availableTargetNodes.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      👉 Step: {target.id} ({target.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+                    Confidence Fallback Threshold
+                  </label>
+                  <span className="font-mono text-xs font-bold text-violet-700 bg-violet-50 px-2 py-0.5 rounded border border-violet-200">
+                    {aiFallbackThreshold.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.0"
+                  max="1.0"
+                  step="0.05"
+                  value={aiFallbackThreshold}
+                  onChange={(e) => setAiFallbackThreshold(parseFloat(e.target.value))}
+                  className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-600"
+                />
+                <div className="flex justify-between text-[10px] text-gray-400">
+                  <span>0.0 (Lenient / Always Answer)</span>
+                  <span>0.5 (Balanced)</span>
+                  <span>1.0 (Strict / High Match Only)</span>
+                </div>
+                <p className="text-[10px] text-gray-500">
+                  If knowledge base similarity is below this score, flow routes to the <code className="text-amber-700 font-bold">Fallback</code> handle.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 bg-white">
+                <input
+                  type="checkbox"
+                  id="aiSendImmediately"
+                  checked={aiSendImmediately}
+                  onChange={(e) => setAiSendImmediately(e.target.checked)}
+                  className="w-4 h-4 rounded text-violet-600 focus:ring-violet-500"
+                />
+                <label htmlFor="aiSendImmediately" className="text-xs text-gray-700 font-medium cursor-pointer">
+                  Automatically send response message directly to WhatsApp recipient
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Form fields: Intent Router (NLU / Intent Classifier) */}
+          {nodeType === 'intent_router' && (
+            <div className="space-y-4">
+              <div className="p-3 bg-fuchsia-50/80 rounded-2xl border border-fuchsia-200/80 space-y-1">
+                <div className="flex items-center gap-2 text-fuchsia-900 font-bold text-xs">
+                  <Split className="w-4 h-4 text-fuchsia-600" />
+                  Intent Router (Zero-Shot NLU Classifier)
+                </div>
+                <p className="text-[11px] text-fuchsia-700">
+                  Analyzes incoming text with zero-shot classification and dynamically branches to target nodes based on customer intent.
+                </p>
+              </div>
+
+              <Input
+                label="Input Variable"
+                placeholder="last_message"
+                value={intentInputVar}
+                onChange={(e) => setIntentInputVar(e.target.value)}
+                helperText="Variable containing customer message to classify"
+              />
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider">
+                    Intent Branches & Destinations
+                  </label>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    onClick={() => setIntentBranches([...intentBranches, { intent: '', next: '' }])}
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                  >
+                    Add Intent
+                  </Button>
+                </div>
+
+                <div className="space-y-2.5 max-h-60 overflow-y-auto">
+                  {intentBranches.map((branch, idx) => (
+                    <div key={idx} className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono font-bold text-fuchsia-800 px-2 py-1 rounded-lg bg-white shrink-0 border border-gray-200">
+                          Port: intent_{idx}
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="e.g. sales, support, pricing, billing, speak_to_human"
+                          value={branch.intent}
+                          onChange={(e) => {
+                            const copy = [...intentBranches];
+                            copy[idx].intent = e.target.value;
+                            setIntentBranches(copy);
+                          }}
+                          className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs bg-white focus:outline-hidden focus:ring-2 focus:ring-fuchsia-500/20 focus:border-fuchsia-600 font-medium"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setIntentBranches(intentBranches.filter((_, i) => i !== idx))}
+                          className="p-1 text-gray-400 hover:text-rose-600 transition-colors"
+                          title="Remove Intent"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1 border-t border-gray-200/60">
+                        <span className="text-[10px] font-semibold text-gray-700 shrink-0 flex items-center gap-1">
+                          <CornerDownRight className="w-3 h-3 text-fuchsia-600" /> On Match Route To:
+                        </span>
+                        <select
+                          value={branch.next || ''}
+                          onChange={(e) => {
+                            const copy = [...intentBranches];
+                            copy[idx].next = e.target.value;
+                            setIntentBranches(copy);
+                          }}
+                          className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs bg-white text-gray-800 font-medium focus:outline-none"
+                        >
+                          <option value="">-- Connect on Canvas (Port intent_{idx}) --</option>
+                          {availableTargetNodes.map((target) => (
+                            <option key={target.id} value={target.id}>
+                              👉 Step: {target.id} ({target.type})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                  {intentBranches.length === 0 && (
+                    <p className="text-xs text-gray-400 text-center py-2">
+                      No intent branches configured. Click "Add Intent" above.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Default / Unmatched Fallback */}
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-700 flex items-center gap-1">
+                    <CornerDownRight className="w-3.5 h-3.5 text-gray-500" /> Default (No Intent Matched)
+                  </span>
+                  <span className="text-[10px] font-mono text-gray-600 bg-gray-200/70 px-2 py-0.5 rounded font-bold">
+                    Port: default
+                  </span>
+                </div>
+                <select
+                  value={intentDefault}
+                  onChange={(e) => setIntentDefault(e.target.value)}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs bg-white text-gray-800 font-medium focus:outline-none"
+                >
+                  <option value="">-- Connect on Canvas (Port default) or select target step --</option>
+                  {availableTargetNodes.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      👉 Step: {target.id} ({target.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+                <Input
+                  label="Save Detected Intent As"
+                  placeholder="detected_intent"
+                  value={intentSaveIntentAs}
+                  onChange={(e) => setIntentSaveIntentAs(e.target.value)}
+                  helperText="Context variable for intent"
+                />
+                <Input
+                  label="Save Detected Sentiment As"
+                  placeholder="detected_sentiment"
+                  value={intentSaveSentimentAs}
+                  onChange={(e) => setIntentSaveSentimentAs(e.target.value)}
+                  helperText="positive / neutral / negative"
+                />
+              </div>
+            </div>
           )}
 
           <div className="flex items-center justify-between pt-4 border-t border-gray-100">
@@ -1590,6 +2927,95 @@ const FlowEditorCanvas: React.FC = () => {
             </div>
           </div>
         </form>
+      </Modal>
+
+      {/* ================= Publish review, version history and discard ================= */}
+      {publishDraft && (
+        <FlowPublishDialog
+          isOpen={isPublishDialogOpen}
+          onClose={() => setIsPublishDialogOpen(false)}
+          live={flow.status === 'published' ? flow.definition : null}
+          draft={publishDraft}
+          liveVersion={flow.status === 'published' ? flow.version : null}
+          isPublishing={isPublishing}
+          onConfirm={(note) => void handleConfirmPublish(note)}
+        />
+      )}
+
+      <FlowHistoryPanel
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        flowId={flow.id}
+        liveVersion={flow.status === 'published' ? flow.version : null}
+        liveDefinition={flow.status === 'published' ? flow.definition : null}
+        hasUnpublishedChanges={Boolean(flow.draft_definition) || isDirty}
+        onRestored={handleVersionRestored}
+      />
+
+      <Modal
+        isOpen={isDiscardModalOpen}
+        onClose={() => !isDiscarding && setIsDiscardModalOpen(false)}
+        title="Discard unpublished changes?"
+        description="The editor goes back to the live version. Your unpublished edits are deleted and cannot be recovered."
+        maxWidth="md"
+      >
+        <div className="p-6 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setIsDiscardModalOpen(false)} disabled={isDiscarding}>
+            Keep editing
+          </Button>
+          <Button variant="danger" onClick={() => void handleDiscardDraft()} isLoading={isDiscarding}>
+            Discard changes
+          </Button>
+        </div>
+      </Modal>
+
+      {/* ================= Flow Node Working System Guide Modal ================= */}
+      <FlowNodeHelpModal
+        isOpen={isHelpModalOpen}
+        onClose={() => setIsHelpModalOpen(false)}
+      />
+
+      {/* ================= Delete Flow Confirmation Modal ================= */}
+      <Modal
+        isOpen={isDeleteModalOpen}
+        onClose={() => !isDeletingFlow && setIsDeleteModalOpen(false)}
+        title="Delete Automation Flow"
+        description="Are you sure you want to delete this flow? This action will remove the flow and cleanly disconnect related services."
+        maxWidth="md"
+      >
+        <div className="space-y-4">
+          <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200/80 flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900 space-y-1">
+              <p className="font-semibold">
+                You are about to delete <span className="underline font-bold">"{flow?.name}"</span>.
+              </p>
+              <p className="text-amber-700 leading-relaxed">
+                Channels configured with this flow will be safely unlinked, and any active executions will be marked completed. Historical logs and past analytics will remain intact.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
+            <Button
+              variant="outline"
+              type="button"
+              disabled={isDeletingFlow}
+              onClick={() => setIsDeleteModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              type="button"
+              isLoading={isDeletingFlow}
+              onClick={handleDeleteFlow}
+              icon={<Trash2 className="w-4 h-4" />}
+            >
+              Delete Flow
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

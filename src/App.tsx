@@ -2,9 +2,13 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { NotificationProvider } from './context/NotificationContext';
+import { DialogProvider } from './context/DialogContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { InboxPage } from './pages/InboxPage';
 import { ChannelsPage } from './pages/ChannelsPage';
@@ -12,15 +16,22 @@ import { FlowsPage } from './pages/FlowsPage';
 import { FlowEditorPage } from './pages/FlowEditorPage';
 import { ContactsPage } from './pages/ContactsPage';
 import { CampaignsPage } from './pages/CampaignsPage';
+import { CampaignDetailsPage } from './pages/CampaignDetailsPage';
 import { NewCampaignPage } from './pages/NewCampaignPage';
 import { DealsPage } from './pages/DealsPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { SearchPage } from './pages/SearchPage';
-import { SystemLogsPage } from './pages/SystemLogsPage';
+import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { SupportTicketsPage } from './pages/SupportTicketsPage';
+import { DocumentationPage } from './pages/DocumentationPage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { TermsPage } from './pages/TermsPage';
 import { DataDeletionPage } from './pages/DataDeletionPage';
+import { LandingPage } from './pages/LandingPage';
+import { WebchatStandalonePage } from './pages/WebchatStandalonePage';
 import { Spinner } from './components/common/Tabs';
 
 // Protected Route wrapper
@@ -36,7 +47,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    // Logged-out visitors land on the public product page, which links to sign in and sign up.
+    return <Navigate to="/welcome" replace />;
   }
 
   return <>{children}</>;
@@ -66,7 +78,9 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <Routes>
+          <NotificationProvider>
+            <DialogProvider>
+              <Routes>
             {/* Public Routes */}
             <Route
               path="/login"
@@ -84,14 +98,45 @@ function App() {
                 </PublicRoute>
               }
             />
+            <Route
+              path="/forgot-password"
+              element={
+                <PublicRoute>
+                  <ForgotPasswordPage />
+                </PublicRoute>
+              }
+            />
+            <Route
+              path="/reset-password"
+              element={
+                <PublicRoute>
+                  <ResetPasswordPage />
+                </PublicRoute>
+              }
+            />
 
-            {/* Public Legal & Compliance Routes (Unauthenticated for Meta App Review) */}
+            {/* Public Legal & Compliance Routes (Unauthenticated for Meta App Review & Direct Manual Access) */}
+            <Route
+              path="/welcome"
+              element={
+                <PublicRoute>
+                  <LandingPage />
+                </PublicRoute>
+              }
+            />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/terms-of-service" element={<TermsPage />} />
             <Route path="/data-deletion" element={<DataDeletionPage />} />
             <Route path="/data-deletion-instructions" element={<DataDeletionPage />} />
+            <Route path="/docs" element={<DocumentationPage />} />
+            <Route path="/documentation" element={<DocumentationPage />} />
+            <Route path="/guide" element={<DocumentationPage />} />
+            <Route path="/manual" element={<DocumentationPage />} />
+
+            {/* Public Live Webchat Standalone Route */}
+            <Route path="/chat/:widgetKey" element={<WebchatStandalonePage />} />
 
             {/* Protected Routes */}
             <Route
@@ -110,19 +155,29 @@ function App() {
               <Route path="contacts" element={<ContactsPage />} />
               <Route path="campaigns" element={<CampaignsPage />} />
               <Route path="campaigns/new" element={<NewCampaignPage />} />
+              <Route path="campaigns/:id" element={<CampaignDetailsPage />} />
               <Route path="deals" element={<DealsPage />} />
               <Route path="products" element={<ProductsPage />} />
               <Route path="orders" element={<OrdersPage />} />
+              <Route path="analytics" element={<AnalyticsPage />} />
+              <Route path="knowledge-bases" element={<KnowledgeBasePage />} />
+              <Route path="docs" element={<DocumentationPage />} />
+              <Route path="documentation" element={<DocumentationPage />} />
+              <Route path="guide" element={<DocumentationPage />} />
+              <Route path="manual" element={<DocumentationPage />} />
+              <Route path="support" element={<SupportTicketsPage />} />
+              <Route path="settings" element={<SettingsPage />} />
               <Route path="search" element={<SearchPage />} />
-              <Route path="system-logs" element={<SystemLogsPage />} />
             </Route>
 
             {/* Catch-all redirect */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </ToastProvider>
-      </AuthProvider>
-    </BrowserRouter>
+            </DialogProvider>
+        </NotificationProvider>
+      </ToastProvider>
+    </AuthProvider>
+  </BrowserRouter>
   );
 }
 

@@ -11,19 +11,26 @@ import {
   Package,
   ShoppingBag,
   Search,
-  Terminal,
   LogOut,
   Building2,
   ShieldCheck,
   ChevronRight,
-  Shield,
+  Brain,
+  Settings,
+  BarChart3,
+  LifeBuoy,
+  BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { cn } from '../../lib/utils';
+import { cn, getUserInitials } from '../../lib/utils';
 import { Badge } from '../common/Badge';
+import { useConversationCounts } from '../../hooks/useConversationCounts';
 
 export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const { user, logout } = useAuth();
+  const counts = useConversationCounts(!!user && user.role !== 'viewer');
+  // Chats waiting for this person or their team, not every pending chat in the workspace.
+  const pendingCount = counts?.waitingForMe ?? 0;
 
   const baseNav = [
     { name: 'Dashboard', href: '/', icon: LayoutDashboard },
@@ -35,13 +42,15 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
     { name: 'Deals & CRM', href: '/deals', icon: KanbanSquare },
     { name: 'Products', href: '/products', icon: Package },
     { name: 'Orders', href: '/orders', icon: ShoppingBag },
+    { name: 'Analytics & Infra', href: '/analytics', icon: BarChart3 },
+    { name: 'AI Knowledge Base', href: '/knowledge-bases', icon: Brain },
+    { name: 'Documentation & Guide', href: '/docs', icon: BookOpen },
+    { name: 'Support & Helpdesk', href: '/support', icon: LifeBuoy },
+    { name: 'Settings & Scale', href: '/settings', icon: Settings },
     { name: 'Global Search', href: '/search', icon: Search },
   ];
 
-  const navigation =
-    user?.role === 'owner' || user?.role === 'admin'
-      ? [...baseNav, { name: 'System Logs', href: '/system-logs', icon: Terminal }]
-      : baseNav;
+  const navigation = baseNav;
 
   return (
     <>
@@ -111,7 +120,17 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
                   <Icon className="w-4 h-4 transition-transform group-hover:scale-110" />
                   <span>{item.name}</span>
                 </div>
-                <ChevronRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                {item.href === '/inbox' && pendingCount > 0 ? (
+                  <span
+                    className="min-w-[1.25rem] px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold text-center"
+                    title={`${pendingCount} chat${pendingCount === 1 ? '' : 's'} waiting for you or your team`}
+                    aria-label={`${pendingCount} chats waiting for you or your team`}
+                  >
+                    {pendingCount > 99 ? '99+' : pendingCount}
+                  </span>
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                )}
               </NavLink>
             );
           })}
@@ -121,11 +140,11 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
         <div className="p-3 border-t border-slate-800/80 space-y-2">
           <div className="p-2 rounded-xl bg-slate-800/40 flex items-center justify-between">
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="w-8 h-8 rounded-lg bg-slate-700 flex items-center justify-center text-xs font-bold text-primary-300 uppercase">
-                {user?.email ? user.email.substring(0, 2) : 'US'}
+              <div className="w-8 h-8 rounded-lg bg-slate-700 flex items-center justify-center text-xs font-bold text-primary-300 uppercase shrink-0">
+                {getUserInitials(user?.name, user?.email)}
               </div>
               <div className="truncate">
-                <p className="text-xs font-medium text-slate-200 truncate">{user?.email}</p>
+                <p className="text-xs font-medium text-slate-200 truncate">{user?.name || user?.email}</p>
                 <p className="text-[10px] text-slate-400 flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3 text-primary-400" />
                   {user?.role}

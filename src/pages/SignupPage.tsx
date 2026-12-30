@@ -5,18 +5,29 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
+import { countryOptions } from '../utils/countries';
+import { guessCountryCode } from '../utils/money';
+
+const COUNTRY_OPTIONS = countryOptions();
 
 export const SignupPage: React.FC = () => {
   const [tenantName, setTenantName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  // Decides the currency plans are priced in (India -> INR, otherwise USD); a guess the user can change.
+  const [country, setCountry] = useState<string>(() => {
+    const guess = guessCountryCode();
+    return guess && COUNTRY_OPTIONS.some((c) => c.code === guess) ? guess : '';
+  });
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<{
     tenantName?: string;
     email?: string;
     password?: string;
     confirmPassword?: string;
+    country?: string;
   }>({});
 
   const { signup } = useAuth();
@@ -31,17 +42,18 @@ export const SignupPage: React.FC = () => {
     if (!password) newErrors.password = 'Password is required';
     else if (password.length < 8) newErrors.password = 'Password must be at least 8 characters';
     if (password !== confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
+    if (!country) newErrors.country = 'Select your country';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!acceptedTerms || !validate()) return;
 
     setIsLoading(true);
     try {
-      await signup(tenantName, email, password);
+      await signup(tenantName, email, password, country);
       showToast('Account created successfully! Welcome to Omni Platform', 'success');
       navigate('/');
     } catch (error) {
@@ -131,6 +143,30 @@ export const SignupPage: React.FC = () => {
               autoComplete="email"
             />
 
+            <div className="space-y-1">
+              <label htmlFor="signup-country" className="block text-sm font-medium text-gray-700">
+                Country
+              </label>
+              <select
+                id="signup-country"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+              >
+                <option value="">Select your country</option>
+                {COUNTRY_OPTIONS.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              {errors.country ? (
+                <p className="text-xs text-rose-600">{errors.country}</p>
+              ) : (
+                <p className="text-xs text-gray-500">Used for billing: India pays in ₹ (INR), everywhere else in $ (USD).</p>
+              )}
+            </div>
+
             <Input
               label="Password"
               type="password"
@@ -154,19 +190,35 @@ export const SignupPage: React.FC = () => {
               autoComplete="new-password"
             />
 
-            <div className="text-xs text-gray-500 pt-2">
-              By signing up, you agree to our{' '}
-              <Link to="/terms" className="text-primary-600 hover:text-primary-700 font-semibold underline">
-                Terms of Service
-              </Link>{' '}
-              and{' '}
-              <Link to="/privacy" className="text-primary-600 hover:text-primary-700 font-semibold underline">
-                Privacy Policy
-              </Link>
-              .
+            <div className="flex items-start gap-2 text-xs text-gray-500 pt-2">
+              <input
+                id="accept-terms"
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-primary-600 focus:ring-primary-500 cursor-pointer"
+              />
+              <label htmlFor="accept-terms">
+                By signing up, you agree to our{' '}
+                <Link to="/terms" className="text-primary-600 hover:text-primary-700 font-semibold underline">
+                  Terms of Service
+                </Link>{' '}
+                and{' '}
+                <Link to="/privacy" className="text-primary-600 hover:text-primary-700 font-semibold underline">
+                  Privacy Policy
+                </Link>
+                .
+              </label>
             </div>
 
-            <Button type="submit" variant="primary" size="lg" className="w-full" isLoading={isLoading}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className="w-full"
+              isLoading={isLoading}
+              disabled={!acceptedTerms || isLoading}
+            >
               Create Account
             </Button>
           </form>
@@ -181,9 +233,13 @@ export const SignupPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Legal Compliance Footer */}
+          {/* Legal Compliance & Docs Footer */}
           <div className="pt-4 text-center">
-            <div className="flex items-center justify-center gap-3 text-[11px] text-gray-400">
+            <div className="flex items-center justify-center flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-400">
+              <Link to="/docs" className="hover:text-primary-600 transition-colors font-medium text-primary-600">
+                Documentation
+              </Link>
+              <span>•</span>
               <Link to="/privacy" className="hover:text-primary-600 transition-colors">
                 Privacy Policy
               </Link>

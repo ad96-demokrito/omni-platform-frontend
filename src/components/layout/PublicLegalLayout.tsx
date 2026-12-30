@@ -11,9 +11,11 @@ import {
   CheckCircle2,
   Globe,
   Mail,
+  BookOpen,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Button } from '../common/Button';
+import { LEGAL_CONTACT, LEGAL_LAST_UPDATED } from '../../lib/legal';
 
 interface PublicLegalLayoutProps {
   children: React.ReactNode;
@@ -27,12 +29,18 @@ export const PublicLegalLayout: React.FC<PublicLegalLayoutProps> = ({
   children,
   title,
   subtitle,
-  lastUpdated = 'September 3, 2026',
+  lastUpdated = LEGAL_LAST_UPDATED,
   badge = 'Compliance & Legal Center',
 }) => {
   const location = useLocation();
 
   const navLinks = [
+    {
+      name: 'Documentation',
+      href: '/docs',
+      icon: BookOpen,
+      description: 'Official user manual, WhatsApp setup & guides',
+    },
     {
       name: 'Privacy Policy',
       href: '/privacy',
@@ -75,6 +83,7 @@ export const PublicLegalLayout: React.FC<PublicLegalLayoutProps> = ({
               const Icon = item.icon;
               const isActive =
                 location.pathname === item.href ||
+                (item.href === '/docs' && (location.pathname === '/documentation' || location.pathname === '/guide' || location.pathname === '/manual')) ||
                 (item.href === '/privacy' && location.pathname === '/privacy-policy') ||
                 (item.href === '/terms' && location.pathname === '/terms-of-service') ||
                 (item.href === '/data-deletion' && location.pathname === '/data-deletion-instructions');
@@ -199,8 +208,13 @@ export const PublicLegalLayout: React.FC<PublicLegalLayoutProps> = ({
 
             {/* Column 2: Legal & Trust */}
             <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Compliance & Legal</h4>
+              <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Resources & Legal</h4>
               <ul className="space-y-1.5 text-xs text-slate-600">
+                <li>
+                  <Link to="/docs" className="hover:text-primary-600 transition-colors flex items-center gap-1 font-medium text-primary-600">
+                    User Documentation & Guide
+                  </Link>
+                </li>
                 <li>
                   <Link to="/privacy" className="hover:text-primary-600 transition-colors">
                     Privacy Policy
@@ -250,12 +264,12 @@ export const PublicLegalLayout: React.FC<PublicLegalLayoutProps> = ({
             <div className="space-y-2">
               <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Privacy & DPO Contact</h4>
               <p className="text-xs text-slate-500">
-                For privacy requests, GDPR inquiries, or Meta verification verification assistance:
+                For privacy requests and GDPR inquiries:
               </p>
               <div className="flex items-center gap-1.5 text-xs text-primary-600 font-medium">
                 <Mail className="w-3.5 h-3.5" />
-                <a href="mailto:privacy@omni-platform.com" className="hover:underline">
-                  privacy@omni-platform.com
+                <a href={`mailto:${LEGAL_CONTACT.privacyEmail}`} className="hover:underline">
+                  {LEGAL_CONTACT.privacyEmail}
                 </a>
               </div>
             </div>

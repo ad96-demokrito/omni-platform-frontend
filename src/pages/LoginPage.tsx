@@ -84,9 +84,9 @@ export const LoginPage: React.FC = () => {
                 <input type="checkbox" className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
                 <span>Remember me</span>
               </label>
-              <a href="#" className="text-primary-600 hover:text-primary-700 font-semibold">
+              <Link to="/forgot-password" className="text-primary-600 hover:text-primary-700 font-semibold">
                 Forgot password?
-              </a>
+              </Link>
             </div>
 
             <Button type="submit" variant="primary" size="lg" className="w-full" isLoading={isLoading} icon={<LogIn className="w-4 h-4" />}>
@@ -104,9 +104,13 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Legal Compliance Footer */}
+          {/* Legal Compliance & Docs Footer */}
           <div className="pt-6 text-center">
-            <div className="flex items-center justify-center gap-3 text-[11px] text-gray-400">
+            <div className="flex items-center justify-center flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-400">
+              <Link to="/docs" className="hover:text-primary-600 transition-colors font-medium text-primary-600">
+                Documentation
+              </Link>
+              <span>•</span>
               <Link to="/privacy" className="hover:text-primary-600 transition-colors">
                 Privacy Policy
               </Link>

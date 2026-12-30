@@ -15,10 +15,13 @@ import {
   Layers,
   Trash2,
   Tag as TagIcon,
+  BarChart3,
+  Eye,
 } from 'lucide-react';
 import { campaignsApi } from '../api';
 import type { Campaign } from '../types';
 import { useToast } from '../context/ToastContext';
+import { useDialog } from '../context/DialogContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -33,6 +36,7 @@ export const CampaignsPage: React.FC = () => {
   const [sendingId, setSendingId] = useState<string | null>(null);
 
   const { showToast } = useToast();
+  const { confirm } = useDialog();
 
   const loadCampaigns = async () => {
     setIsLoading(true);
@@ -50,13 +54,27 @@ export const CampaignsPage: React.FC = () => {
     loadCampaigns();
   }, []);
 
-  const handleSendCampaign = async (campaignId: string) => {
-    if (!confirm('Are you sure you want to execute and send this campaign now?')) return;
+  const handleSendCampaign = async (campaign: Campaign) => {
+    const isDrip = campaign.type === 'drip';
+    const ok = await confirm({
+      title: isDrip ? 'Start Drip Sequence' : 'Execute Broadcast Campaign',
+      message: isDrip
+        ? 'Start this drip sequence now? The first message goes out shortly (after its delay, if one is set) and the remaining steps follow on their schedule.'
+        : 'Are you sure you want to execute and send this campaign now?',
+      confirmText: isDrip ? 'Start Drip' : 'Send Broadcast',
+      variant: 'primary',
+    });
+    if (!ok) return;
 
-    setSendingId(campaignId);
+    setSendingId(campaign.id);
     try {
-      const res = await campaignsApi.send(campaignId);
-      showToast(`Campaign sent successfully! (${res.sent} sent, ${res.failed} failed)`, 'success');
+      const res = await campaignsApi.send(campaign.id);
+      showToast(
+        res.started
+          ? `Drip started for ${res.scheduled ?? 0} recipients`
+          : `Campaign sent successfully! (${res.sent} sent, ${res.failed} failed)`,
+        'success'
+      );
       loadCampaigns();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to send campaign', 'error');
@@ -66,7 +84,13 @@ export const CampaignsPage: React.FC = () => {
   };
 
   const handleDeleteCampaign = async (campaignId: string) => {
-    if (!confirm('Are you sure you want to delete this campaign?')) return;
+    const ok = await confirm({
+      title: 'Delete Campaign',
+      message: 'Are you sure you want to delete this campaign? This action cannot be undone.',
+      confirmText: 'Delete Campaign',
+      variant: 'danger',
+    });
+    if (!ok) return;
 
     try {
       await campaignsApi.delete(campaignId);
@@ -206,7 +230,13 @@ export const CampaignsPage: React.FC = () => {
         <div className="space-y-4">
           {filteredCampaigns.map((campaign) => {
             const totalRecipients = campaign.total_recipients || campaign.totalRecipients || 0;
-            const sentCount = campaign.sent_count || campaign.sentCount || 0;
+            // Everything the provider accepted (sent, delivered, read, or a finished drip)
+            const sentCount =
+              (campaign.sent_count || campaign.sentCount || 0) +
+              (campaign.delivered_count || campaign.deliveredCount || 0) +
+              (campaign.read_count || campaign.readCount || 0) +
+              (campaign.completed_count || campaign.completedCount || 0);
+            const failedCount = campaign.failed_count || campaign.failedCount || 0;
             const progressPercent = totalRecipients > 0 ? (sentCount / totalRecipients) * 100 : 0;
             const def: any = campaign.definition || {};
 
@@ -236,18 +266,26 @@ export const CampaignsPage: React.FC = () => {
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <h3 className="text-sm font-bold text-gray-900">{campaign.name}</h3>
+                        <Link
+                          to={`/campaigns/${campaign.id}`}
+                          className="text-sm font-bold text-gray-900 hover:text-primary-600 transition-colors"
+                        >
+                          {campaign.name}
+                        </Link>
                         <Badge
                           variant={
                             campaign.status === 'completed'
                               ? 'success'
-                              : campaign.status === 'sending'
+                              : campaign.status === 'sending' ||
+                                campaign.status === 'partially_failed' ||
+                                campaign.status === 'failed'
                               ? 'warning'
                               : 'secondary'
                           }
                           size="sm"
+                          className="capitalize"
                         >
-                          {campaign.status}
+                          {campaign.status.replace('_', ' ')}
                         </Badge>
                         <Badge
                           variant={
@@ -269,6 +307,7 @@ export const CampaignsPage: React.FC = () => {
                           <Users className="w-3.5 h-3.5 text-gray-400" />
                           <span>
                             {sentCount} / {totalRecipients} recipients
+                            {failedCount > 0 && <span className="text-amber-700 font-medium"> • {failedCount} not delivered</span>}
                           </span>
                         </div>
                         <div className="flex items-center gap-1">
@@ -286,7 +325,7 @@ export const CampaignsPage: React.FC = () => {
                       </div>
 
                       {/* Progress Bar */}
-                      {totalRecipients > 0 && (campaign.status === 'sending' || campaign.status === 'completed') && (
+                      {totalRecipients > 0 && campaign.status !== 'draft' && (
                         <div className="mt-3 max-w-md">
                           <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
                             <div
@@ -294,12 +333,16 @@ export const CampaignsPage: React.FC = () => {
                                 'h-full transition-all duration-300',
                                 campaign.status === 'completed'
                                   ? 'bg-emerald-500'
+                                  : campaign.status === 'failed'
+                                  ? 'bg-amber-500'
+                                  : campaign.status === 'partially_failed'
+                                  ? 'bg-amber-500'
                                   : 'bg-gradient-to-r from-primary-500 to-primary-600'
                               )}
                               style={{ width: `${progressPercent}%` }}
                             />
                           </div>
-                          <p className="text-[10px] text-gray-500 mt-1">{Math.round(progressPercent)}% sent</p>
+                          <p className="text-[10px] text-gray-500 mt-1">{Math.round(progressPercent)}% accepted by provider</p>
                         </div>
                       )}
                     </div>
@@ -307,15 +350,24 @@ export const CampaignsPage: React.FC = () => {
 
                   {/* Action Buttons */}
                   <div className="flex items-center gap-2 ml-4">
+                    <Link to={`/campaigns/${campaign.id}`}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        icon={<BarChart3 className="w-3.5 h-3.5 text-primary-600" />}
+                      >
+                        Analytics
+                      </Button>
+                    </Link>
                     {campaign.status === 'draft' && (
                       <Button
                         variant="primary"
                         size="sm"
                         isLoading={sendingId === campaign.id}
-                        onClick={() => handleSendCampaign(campaign.id)}
+                        onClick={() => handleSendCampaign(campaign)}
                         icon={<Send className="w-3.5 h-3.5" />}
                       >
-                        Send Now
+                        {campaign.type === 'drip' ? 'Start Drip' : 'Send Now'}
                       </Button>
                     )}
                     <button
@@ -363,7 +415,7 @@ export const CampaignsPage: React.FC = () => {
                             <Badge variant="outline" size="sm">
                               Step {idx + 1}
                             </Badge>
-                            <span className="line-clamp-1 flex-1">{step.text || step.message}</span>
+                            <span className="line-clamp-1 flex-1">{step.text}</span>
                             <span className="text-[10px] text-gray-400 font-mono">+{step.delayHours || 0}h</span>
                           </div>
                         ))}

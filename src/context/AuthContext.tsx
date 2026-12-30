@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { apiClient } from '../api/client';
 import { authApi } from '../api';
-import type { User } from '../types';
+import { realtimeClient } from '../lib/socket';
+import type { User, UserProfile, UpdateProfileData } from '../types';
 
 interface AuthContextType {
   user: User | null;
@@ -10,14 +11,16 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (tenantName: string, email: string, password: string) => Promise<void>;
+  signup: (tenantName: string, email: string, password: string, country?: string) => Promise<void>;
   logout: () => void;
+  refreshProfile: () => Promise<void>;
+  updateProfile: (data: UpdateProfileData) => Promise<UserProfile>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 // Helper to decode basic JWT payload without external library
-function parseJwtPayload(token: string): { userId: string; tenantId: string; role: 'owner' | 'admin' | 'agent'; email?: string } | null {
+function parseJwtPayload(token: string): { userId: string; tenantId: string; role: 'owner' | 'admin' | 'agent' | 'viewer'; email?: string } | null {
   try {
     const base64Url = token.split('.')[1];
     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
@@ -38,26 +41,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
+  const fetchProfile = useCallback(async () => {
+    try {
+      const profile = await authApi.getMe();
+      if (profile) {
+        setUser(profile);
+      }
+    } catch (err) {
+      console.debug('[AuthContext] Failed to load full profile:', err);
+    }
+  }, []);
+
   // Initialize user from saved token
   useEffect(() => {
-    const savedToken = localStorage.getItem('auth_token');
-    if (savedToken) {
-      const payload = parseJwtPayload(savedToken);
-      if (payload && payload.userId && payload.tenantId) {
-        setUser({
-          id: payload.userId,
-          tenantId: payload.tenantId,
-          email: payload.email || 'user@example.com',
-          role: payload.role || 'owner',
-        });
-        setTokenState(savedToken);
-        apiClient.setToken(savedToken);
-      } else {
-        localStorage.removeItem('auth_token');
-        apiClient.setToken(null);
+    const initAuth = async () => {
+      const savedToken = localStorage.getItem('auth_token');
+      if (savedToken) {
+        const payload = parseJwtPayload(savedToken);
+        if (payload && payload.userId && payload.tenantId) {
+          setUser({
+            id: payload.userId,
+            tenantId: payload.tenantId,
+            email: payload.email || 'user@example.com',
+            role: payload.role || 'owner',
+          });
+          setTokenState(savedToken);
+          apiClient.setToken(savedToken);
+
+          // Fetch full detailed profile from backend
+          try {
+            const profile = await authApi.getMe();
+            if (profile) {
+              setUser(profile);
+            }
+          } catch (err) {
+            console.debug('[AuthContext] Initial profile sync failed:', err);
+          }
+        } else {
+          localStorage.removeItem('auth_token');
+          apiClient.setToken(null);
+        }
       }
-    }
-    setIsLoading(false);
+      setIsLoading(false);
+    };
+
+    initAuth();
 
     // Register 401 callback
     apiClient.setOnUnauthorized(() => {
@@ -71,39 +99,73 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = await authApi.login({ email, password });
       const payload = parseJwtPayload(response.token);
 
-      setUser({
+      const baseUser: User = {
         id: response.userId,
         tenantId: response.tenantId,
-        email,
-        role: payload?.role || 'owner',
-      });
+        email: response.email || email,
+        role: (response.role as any) || payload?.role || 'owner',
+      };
+
+      // connect() keeps an already-open socket, so drop any left over from a previous account first.
+      realtimeClient.disconnect();
+      setUser(baseUser);
       setTokenState(response.token);
       apiClient.setToken(response.token);
+
+      // Attempt to load full profile immediately
+      try {
+        const fullProfile = await authApi.getMe();
+        if (fullProfile) {
+          setUser(fullProfile);
+        }
+      } catch {
+        // baseUser is already populated
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
-  const signup = async (tenantName: string, email: string, password: string) => {
+  const signup = async (tenantName: string, email: string, password: string, country?: string) => {
     setIsLoading(true);
     try {
-      const response = await authApi.signup({ tenantName, email, password });
+      const response = await authApi.signup({ tenantName, email, password, country });
       const payload = parseJwtPayload(response.token);
 
-      setUser({
+      const baseUser: User = {
         id: response.userId,
         tenantId: response.tenantId,
-        email,
-        role: payload?.role || 'owner',
-      });
+        email: response.email || email,
+        tenantName,
+        role: (response.role as any) || payload?.role || 'owner',
+      };
+
+      realtimeClient.disconnect();
+      setUser(baseUser);
       setTokenState(response.token);
       apiClient.setToken(response.token);
+
+      try {
+        const fullProfile = await authApi.getMe();
+        if (fullProfile) {
+          setUser(fullProfile);
+        }
+      } catch {
+        // baseUser is already set
+      }
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const updateProfile = async (data: UpdateProfileData): Promise<UserProfile> => {
+    const updated = await authApi.updateProfile(data);
+    setUser(updated);
+    return updated;
   };
 
   const logout = () => {
+    realtimeClient.disconnect();
     setUser(null);
     setTokenState(null);
     apiClient.setToken(null);
@@ -121,6 +183,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         signup,
         logout,
+        refreshProfile: fetchProfile,
+        updateProfile,
       }}
     >
       {children}
