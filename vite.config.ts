@@ -3,6 +3,10 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // The browsers Vite 5 built for. Newer Vite versions drop older phones and tablets by default.
+    target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
+  },
   server: {
     port: 3000,
     allowedHosts:["1bd6-2401-4900-8f71-1a71-80a8-322b-64df-769e.ngrok-free.app"],
