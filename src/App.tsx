@@ -180,7 +180,8 @@ function AppRoutes() {
 
 function App() {
   return (
-    <BrowserRouter>
+    // Without transitions a page that is still downloading shows its spinner; with them the old page would stay.
+    <BrowserRouter useTransitions={false}>
       <AuthProvider>
         <ToastProvider>
           <NotificationProvider>
