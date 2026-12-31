@@ -36,7 +36,7 @@ import {
   Download,
 } from 'lucide-react';
 import { campaignsApi, channelsApi } from '../api';
-import type { Campaign, CampaignRecipient, CampaignAnalytics, WhatsAppTemplate } from '../types';
+import type { Campaign, CampaignRecipient, CampaignAnalytics, DripStep, WhatsAppTemplate } from '../types';
 import { useToast } from '../context/ToastContext';
 import { useDialog } from '../context/DialogContext';
 import { useAuth } from '../context/AuthContext';
@@ -52,7 +52,7 @@ import { DeliveryFailureNote } from '../components/common/DeliveryFailureNote';
 import { DripSchedulerNote } from '../components/campaigns/DripSchedulerNote';
 import { CampaignControls } from '../components/campaigns/CampaignControls';
 import { getDeliveryFailure } from '../utils/whatsapp-errors';
-import { describeCampaignLaunch } from '../utils/campaign-send';
+import { describeCampaignLaunch, describeDripStep } from '../utils/campaign-send';
 import {
   resolveTemplateMessage,
   findTemplateByName,
@@ -747,7 +747,7 @@ export const CampaignDetailsPage: React.FC = () => {
                 {analytics.scheduler && <DripSchedulerNote scheduler={analytics.scheduler} />}
               </div>
               <div className="space-y-3">
-                {(def.steps || []).map((step: any, idx: number) => {
+                {(def.steps || []).map((step: DripStep, idx: number) => {
                   const stepNum = idx + 1;
                   const progress = analytics.dripProgress?.find((s) => s.stepIndex === idx);
                   const sent = progress?.sent ?? 0;
@@ -773,7 +773,7 @@ export const CampaignDetailsPage: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-xs text-gray-600 italic bg-white p-2.5 rounded-lg border border-gray-100">
-                        "{step.text}"
+                        {describeDripStep(step)}
                       </p>
                     </div>
                   );

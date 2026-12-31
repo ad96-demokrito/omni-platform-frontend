@@ -19,7 +19,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { campaignsApi } from '../api';
-import type { Campaign } from '../types';
+import type { Campaign, DripStep } from '../types';
 import { useToast } from '../context/ToastContext';
 import { useDialog } from '../context/DialogContext';
 import { Card } from '../components/common/Card';
@@ -27,7 +27,7 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
-import { describeCampaignLaunch } from '../utils/campaign-send';
+import { describeCampaignLaunch, describeDripStep } from '../utils/campaign-send';
 
 export const CampaignsPage: React.FC = () => {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -401,19 +401,19 @@ export const CampaignsPage: React.FC = () => {
                     <div className="space-y-1">
                       <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Message Content</p>
                       <p className="text-xs text-gray-700 leading-relaxed line-clamp-2">
-                        {def.text || campaign.message || 'No text defined'}
+                        {def.templateName ? `Template: ${def.templateName}` : def.text || campaign.message || 'No text defined'}
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-2">
                       <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Drip Sequence Steps</p>
                       <div className="space-y-1">
-                        {(def.steps || campaign.steps || []).slice(0, 2).map((step: any, idx: number) => (
+                        {(def.steps || campaign.steps || []).slice(0, 2).map((step: DripStep, idx: number) => (
                           <div key={idx} className="flex items-center gap-2 text-xs text-gray-700">
                             <Badge variant="outline" size="sm">
                               Step {idx + 1}
                             </Badge>
-                            <span className="line-clamp-1 flex-1">{step.text}</span>
+                            <span className="line-clamp-1 flex-1">{describeDripStep(step)}</span>
                             <span className="text-[10px] text-gray-400 font-mono">+{step.delayHours || 0}h</span>
                           </div>
                         ))}

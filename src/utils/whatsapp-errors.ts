@@ -45,6 +45,11 @@ const KNOWN_FAILURES: Record<string, KnownFailure> = {
     hint: 'This contact asked not to receive messages, so nothing was sent.',
     tone: 'neutral',
   },
+  MISSING_TEMPLATE_VALUE: {
+    title: 'A template value is empty for this contact',
+    hint: 'The contact has nothing in the field the template uses, so nothing was sent. Fill in the field and use Retry Failed, or set a fallback text in the next campaign.',
+    tone: 'neutral',
+  },
   WINDOW_CLOSED: {
     title: '24-hour reply window is closed',
     hint: "The customer hasn't written in the last 24 hours, so only an approved template message can be sent.",

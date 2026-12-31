@@ -30,7 +30,9 @@ import type {
   FlowVersionsPage,
   Deal,
   PipelineSummary,
+  AudienceSummary,
   Campaign,
+  CampaignAudience,
   CampaignRecipient,
   CampaignAnalytics,
   CampaignSendResult,
@@ -362,15 +364,13 @@ export const campaignsApi = {
     channelId: string;
     name: string;
     type: 'broadcast' | 'drip' | 'flow';
-    targetContactIds?: string[];
-    contactIds?: string[];
-    tags?: string[];
-    flowId?: string;
-    message?: string;
-    templateName?: string;
-    steps?: any[];
-    definition?: any;
+    audience: CampaignAudience;
+    definition: Record<string, unknown>;
   }) => apiClient.post<Campaign>('/campaigns', data),
+
+  /** How many contacts an audience has right now, by consent. Owner/admin only. */
+  countAudience: (data: { channelId: string; audience: CampaignAudience }) =>
+    apiClient.post<AudienceSummary>('/campaigns/audience', data),
 
   /** Launches a draft. The messages go out in the background. */
   send: (id: string) => apiClient.post<CampaignSendResult>(`/campaigns/${id}/send`),

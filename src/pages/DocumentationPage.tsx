@@ -1764,6 +1764,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </div>
               </div>
               <ul className="space-y-1.5 text-xs text-gray-700 leading-relaxed list-disc list-inside">
+                <li>Before you save, the form shows how many contacts the audience has, how many have no recorded consent, and how many opted out. Audiences of any size are sent in full.</li>
+                <li>On WhatsApp, every drip step and the first message on every path of a campaign flow must be an approved template. A campaign that breaks this rule can be saved but not started.</li>
+                <li>Every template value needs text or a contact field. Add a fallback, for example <code>{'{{name|there}}'}</code>, for contacts with an empty field; without one they are not messaged.</li>
                 <li>Campaigns are sent in the background, so you can close the page after starting one.</li>
                 <li><strong>Pause</strong> stops after the message being sent. <strong>Resume</strong> continues with the contacts still waiting.</li>
                 <li><strong>Cancel Campaign</strong> ends it for good. Contacts still waiting are not messaged.</li>

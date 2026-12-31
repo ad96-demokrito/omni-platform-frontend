@@ -36,6 +36,43 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
     },
   },
   {
+    id: 'campaign-followup',
+    name: 'Campaign Follow-Up',
+    description: 'For campaigns: opens with a WhatsApp template and answers people who reply. Replace "hello_world" with one of your own approved templates.',
+    category: 'Marketing',
+    badge: 'For campaigns',
+    icon: 'Clock',
+    suggestedFlowName: 'Campaign Follow-Up',
+    tags: ['Campaign', 'WhatsApp Template'],
+    definition: {
+      entryNodeId: 'node_1',
+      nodes: [
+        // Meta adds hello_world (en_US) to new WhatsApp accounts.
+        {
+          id: 'node_1',
+          type: 'template',
+          templateName: 'hello_world',
+          language: 'en_US',
+          buttons: [{ buttonText: 'Tell me more', next: 'node_2' }],
+          next: 'node_2',
+          position: { x: 250, y: 50 },
+        },
+        {
+          id: 'node_2',
+          type: 'message',
+          text: 'Thanks for your reply! Our team will write to you shortly.',
+          next: 'node_3',
+          position: { x: 250, y: 260 },
+        },
+        { id: 'node_3', type: 'handoff', reason: 'Replied to a campaign', position: { x: 250, y: 440 } },
+      ],
+      edges: [
+        { id: 'e1-2', source: 'node_1', target: 'node_2' },
+        { id: 'e2-3', source: 'node_2', target: 'node_3' },
+      ],
+    },
+  },
+  {
     id: 'welcome-onboarding',
     name: 'Welcome & Onboarding',
     description: 'Warmly welcome new contacts, ask for their name, personalize responses with variables, and route them to their area of interest.',

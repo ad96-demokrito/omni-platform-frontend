@@ -764,10 +764,36 @@ export interface FlowCampaignDefinition {
   tags?: string[];
 }
 
+/** An approved WhatsApp template with its values, e.g. params { "1": "{{name|there}}" }. */
+export interface TemplateMessage {
+  name: string;
+  language?: string;
+  params?: Record<string, string>;
+  headerType?: 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO';
+  headerValue?: string;
+  mediaStorageKey?: string;
+  filename?: string;
+  carouselCards?: CarouselSendCard[];
+}
+
+/** Holds either `text` or `template`; WhatsApp drips need a template in every step. */
 export interface DripStep {
-  stepNumber?: number;
   delayHours: number;
-  text: string;
+  text?: string;
+  template?: TemplateMessage;
+}
+
+/** Who a campaign goes to; the server works out the contacts. */
+export type CampaignAudience =
+  | { mode: 'all' }
+  | { mode: 'tags'; tags: string[] }
+  | { mode: 'manual'; contactIds: string[] };
+
+export interface AudienceSummary {
+  total: number;
+  optedIn: number;
+  unknown: number;
+  optedOut: number;
 }
 
 export interface DripDefinition {
@@ -788,6 +814,8 @@ export interface Campaign {
   type: CampaignType;
   status: CampaignStatus;
   definition: BroadcastDefinition | DripDefinition | FlowCampaignDefinition;
+  /** Set in the answer to creating a campaign when the draft could not be sent as it is. */
+  launch_problem?: string;
   total_recipients?: number;
   totalRecipients?: number;
   /** Accepted by the provider, delivery receipt still pending */

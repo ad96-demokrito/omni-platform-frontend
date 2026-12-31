@@ -334,6 +334,11 @@ export const FlowsPage: React.FC = () => {
             </div>
           </div>
 
+          <p className="text-xs text-gray-500">
+            Starter flows answer customers who write first. For a WhatsApp campaign use “Campaign Follow-Up”: a campaign
+            must open with an approved template.
+          </p>
+
           {/* Template Selection Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[340px] overflow-y-auto p-1">
             {filteredTemplates.map((template) => {

@@ -6,55 +6,46 @@ import {
   Zap,
   Repeat,
   GitBranch,
-  Plus,
-  Trash2,
-  Clock,
   Users,
   Eye,
   Save,
   CheckCircle2,
-  Tag as TagIcon,
   Layers,
   Sparkles,
-  Info,
   Filter,
   AlertTriangle,
   AlertCircle,
   ShieldCheck,
-  FileText,
-  Image as ImageIcon,
-  Video,
-  Phone,
-  ExternalLink,
   MessageSquare,
 } from 'lucide-react';
 import { campaignsApi, channelsApi, contactsApi, flowsApi } from '../api';
-import type { Channel, Contact, Flow, DripStep, WhatsAppTemplate, CarouselSendCard } from '../types';
+import type { Channel, Flow, WhatsAppTemplate } from '../types';
 import { getTierInfo, calculateTierCapacity } from '../lib/whatsapp-tiers';
 import { useToast } from '../context/ToastContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { QualityBadge } from '../components/common/QualityBadge';
-import { numberHealthWarnings, phoneStatusIsBad, templateIsUnsendable } from '../lib/whatsapp-health';
+import { numberHealthWarnings, phoneStatusIsBad } from '../lib/whatsapp-health';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
+import { AudiencePicker, toCampaignAudience, type AudienceSelection } from '../components/campaigns/AudiencePicker';
 import {
-  TemplateMediaUploader,
-  TemplateMediaValue,
-} from '../components/common/TemplateMediaUploader';
-import { CarouselSendEditor } from '../components/common/CarouselSendEditor';
-import { CarouselCardStrip } from '../components/common/CarouselCardStrip';
+  createDripStep,
+  DripStepsEditor,
+  getDripStepsError,
+  toDripSteps,
+  type DripStepDraft,
+} from '../components/campaigns/DripStepsEditor';
+import { TemplateMessageEditor } from '../components/campaigns/TemplateMessageEditor';
+import { useAudienceSummary } from '../hooks/useAudienceSummary';
 import {
-  buildInitialSendCards,
-  getCarouselComponent,
-  validateSendCards,
-} from '../utils/carousel-template';
-import {
-  registerDynamicTemplates,
-  resolveTemplateMessage,
-  findTemplateByName,
-} from '../utils/whatsapp-templates';
+  createTemplateDraft,
+  fillSampleName,
+  getTemplateDraftError,
+  toTemplateMessage,
+  type TemplateDraft,
+} from '../utils/template-message';
 import { cn } from '../lib/utils';
 import { channelDisplayLabel, pickDefaultChannel } from '../utils/channel-label';
 
@@ -62,21 +53,18 @@ export const NewCampaignPage: React.FC = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
 
-  const [campaignType, setCampaignType] = useState<'flow' | 'broadcast' | 'drip'>('flow');
+  const [campaignType, setCampaignType] = useState<'flow' | 'broadcast' | 'drip'>('broadcast');
   const [name, setName] = useState('');
   const [selectedChannelId, setSelectedChannelId] = useState('');
   const [channels, setChannels] = useState<Channel[]>([]);
   const [flows, setFlows] = useState<Flow[]>([]);
-  const [contacts, setContacts] = useState<Contact[]>([]);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
+  const [attributeKeys, setAttributeKeys] = useState<string[]>([]);
 
   // Flow Automation selection
   const [selectedFlowId, setSelectedFlowId] = useState<string>('');
 
-  // Audience selection mode: 'tags' (dynamic query) vs 'manual' (explicit IDs)
-  const [audienceMode, setAudienceMode] = useState<'tags' | 'manual'>('tags');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [selectedContactIds, setSelectedContactIds] = useState<Set<string>>(new Set());
+  const [audience, setAudience] = useState<AudienceSelection>({ mode: 'all', tags: [], contactIds: [] });
 
   // Broadcast fields
   const [broadcastSubtype, setBroadcastSubtype] = useState<'template' | 'text'>('template');
@@ -84,17 +72,11 @@ export const NewCampaignPage: React.FC = () => {
 
   // WhatsApp HSM Template broadcast states
   const [channelTemplates, setChannelTemplates] = useState<WhatsAppTemplate[]>([]);
-  const [selectedTemplate, setSelectedTemplate] = useState<WhatsAppTemplate | null>(null);
-  const [templateParams, setTemplateParams] = useState<Record<string, string>>({});
-  const [templateMedia, setTemplateMedia] = useState<TemplateMediaValue>({});
-  const [carouselCards, setCarouselCards] = useState<CarouselSendCard[]>([]);
+  const [broadcastDraft, setBroadcastDraft] = useState<TemplateDraft | null>(null);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
 
   // Drip fields
-  const [dripSteps, setDripSteps] = useState<DripStep[]>([
-    { stepNumber: 1, delayHours: 0, text: 'Hi {{name}}, welcome to our platform!' },
-    { stepNumber: 2, delayHours: 24, text: 'Hi {{name}}, just checking in to see if you had any questions.' },
-  ]);
+  const [dripSteps, setDripSteps] = useState<DripStepDraft[]>(() => [createDripStep(0), createDripStep(24)]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -103,18 +85,18 @@ export const NewCampaignPage: React.FC = () => {
     const loadData = async () => {
       setIsLoading(true);
       try {
-        const [channelsData, flowsData, contactsData, tagsData] = await Promise.all([
+        const [channelsData, flowsData, tagsData, attributeKeysData] = await Promise.all([
           channelsApi.list(),
           flowsApi.list().catch(() => []),
-          contactsApi.list(2000, 0),
           contactsApi.getTags().catch(() => []),
+          contactsApi.getAttributeKeys().catch(() => []),
         ]);
         // A disconnected channel cannot send, so it is not offered for new campaigns.
         const connectedChannels = channelsData.filter((c) => c.status === 'active');
         setChannels(connectedChannels);
         setFlows(flowsData);
-        setContacts(contactsData);
         setAvailableTags(tagsData);
+        setAttributeKeys(attributeKeysData);
 
         const defaultChannel = pickDefaultChannel(connectedChannels);
         if (defaultChannel) setSelectedChannelId(defaultChannel.id);
@@ -136,155 +118,42 @@ export const NewCampaignPage: React.FC = () => {
   const selectedChannel = channels.find((c) => c.id === selectedChannelId);
   const isWhatsAppChannel = selectedChannel?.type === 'whatsapp';
 
-  // Helper to initialize and select a template
-  const handleSelectTemplate = (template: WhatsAppTemplate) => {
-    setSelectedTemplate(template);
-
-    // Parse body variables
-    const bodyComp = template.components?.find((c) => c.type === 'BODY');
-    const matches = bodyComp?.text?.match(/{{\d+}}/g) || [];
-    const uniqueParams = Array.from(new Set(matches.map((m) => m.replace(/[{}]/g, ''))));
-    const initialParams: Record<string, string> = {};
-    uniqueParams.forEach((paramKey) => {
-      initialParams[paramKey] = paramKey === '1' ? '{{name}}' : '';
-    });
-    setTemplateParams(initialParams);
-
-    // Parse header
-    const headerComp = template.components?.find((c) => c.type === 'HEADER');
-    const headerFormat = (headerComp?.format || (headerComp?.text ? 'TEXT' : 'IMAGE')).toUpperCase();
-    const defaultHeaderVal = headerFormat === 'TEXT' && headerComp?.text ? headerComp.text : '';
-
-    setTemplateMedia({
-      headerValue: defaultHeaderVal,
-      mediaStorageKey: '',
-      filename: headerFormat === 'DOCUMENT' ? `${template.name}_document.pdf` : undefined,
-    });
-    setCarouselCards(getCarouselComponent(template) ? buildInitialSendCards(template) : []);
-  };
-
-  // Load WhatsApp templates when channel changes or template broadcast is active
+  // Contacts and templates belong to one channel, so choices made for another channel are dropped.
   useEffect(() => {
     if (!selectedChannelId) return;
+    setAudience((previous) => ({ ...previous, contactIds: [] }));
+    setDripSteps((steps) => steps.map((step) => ({ ...step, draft: null })));
+    setChannelTemplates([]);
+    setBroadcastDraft(null);
+    setBroadcastSubtype(isWhatsAppChannel ? 'template' : 'text');
+    if (!isWhatsAppChannel) return;
 
-    if (isWhatsAppChannel) {
-      setIsLoadingTemplates(true);
-      channelsApi
-        .getTemplates(selectedChannelId)
-        .then((templates) => {
-          const sendable = (templates || []).filter((t) => !templateIsUnsendable(t.status));
-          const approved = sendable.filter((t) => !t.status || t.status.toUpperCase() === 'APPROVED');
-          const listToShow = approved.length > 0 ? approved : sendable;
-          if (listToShow && listToShow.length > 0) {
-            setChannelTemplates(listToShow);
-            registerDynamicTemplates(listToShow);
-            handleSelectTemplate(listToShow[0]);
-          } else {
-            setChannelTemplates([]);
-            setSelectedTemplate(null);
-          }
-        })
-        .catch((err) => {
-          console.warn('[NewCampaignPage] Failed to load channel templates:', err);
-          setChannelTemplates([]);
-          setSelectedTemplate(null);
-        })
-        .finally(() => {
-          setIsLoadingTemplates(false);
-        });
-    } else {
-      setBroadcastSubtype('text');
-    }
-  }, [selectedChannelId, isWhatsAppChannel]);
+    let isCurrent = true;
+    setIsLoadingTemplates(true);
+    channelsApi
+      .getTemplates(selectedChannelId)
+      .then((templates) => {
+        if (!isCurrent) return;
+        // Only approved templates can be launched.
+        const approved = (templates || []).filter((t) => t.status?.toUpperCase() === 'APPROVED');
+        setChannelTemplates(approved);
+        if (approved.length > 0) setBroadcastDraft(createTemplateDraft(approved[0]));
+      })
+      .catch((err) => {
+        if (isCurrent) showToast(err instanceof Error ? err.message : 'Failed to load WhatsApp templates', 'error');
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingTemplates(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [selectedChannelId, isWhatsAppChannel, showToast]);
 
-  // Compute targeted contacts dynamically
-  const targetedContacts = useMemo(() => {
-    return contacts.filter((c) => {
-      const contactChannelId = c.channelId || c.channel_id || '';
-      const channelMatch = !selectedChannelId || contactChannelId === selectedChannelId;
-
-      if (audienceMode === 'manual') {
-        return channelMatch && selectedContactIds.has(c.id);
-      }
-
-      // Tag filter mode:
-      if (selectedTags.length === 0) {
-        // All contacts on channel
-        return channelMatch;
-      }
-
-      const rawTags = c.attributes?.tags || (c as any).tags || [];
-      const contactTags = Array.isArray(rawTags) ? rawTags.map((t: string) => String(t).toLowerCase()) : [];
-      const hasAnyTag = selectedTags.some((t) => contactTags.includes(t.toLowerCase()));
-      return channelMatch && hasAnyTag;
-    });
-  }, [contacts, selectedChannelId, audienceMode, selectedTags, selectedContactIds]);
-
-  const handleToggleTag = (tag: string) => {
-    const lower = tag.toLowerCase();
-    if (selectedTags.includes(lower)) {
-      setSelectedTags(selectedTags.filter((t) => t !== lower));
-    } else {
-      setSelectedTags([...selectedTags, lower]);
-    }
-  };
-
-  const handleToggleContact = (id: string) => {
-    const newSet = new Set(selectedContactIds);
-    if (newSet.has(id)) {
-      newSet.delete(id);
-    } else {
-      newSet.add(id);
-    }
-    setSelectedContactIds(newSet);
-  };
-
-  const handleSelectAllContacts = () => {
-    const channelContacts = contacts.filter(
-      (c) => !selectedChannelId || (c.channelId || c.channel_id) === selectedChannelId
-    );
-    if (selectedContactIds.size === channelContacts.length) {
-      setSelectedContactIds(new Set());
-    } else {
-      setSelectedContactIds(new Set(channelContacts.map((c) => c.id)));
-    }
-  };
-
-  const handleAddDripStep = () => {
-    const nextStepNum = dripSteps.length + 1;
-    setDripSteps([
-      ...dripSteps,
-      { stepNumber: nextStepNum, delayHours: 48, text: `Follow-up step #${nextStepNum}` },
-    ]);
-  };
-
-  const handleRemoveDripStep = (index: number) => {
-    const copy = dripSteps.filter((_, i) => i !== index).map((s, i) => ({ ...s, stepNumber: i + 1 }));
-    setDripSteps(copy);
-  };
-
-  const handleUpdateDripStep = (index: number, field: keyof DripStep, value: any) => {
-    const copy = [...dripSteps];
-    copy[index] = { ...copy[index], [field]: value };
-    setDripSteps(copy);
-  };
-
-  // Header info for currently selected template
-  const templateHeaderComp = selectedTemplate?.components?.find((c) => c.type === 'HEADER');
-  const templateHeaderType = (templateHeaderComp?.format as 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'TEXT') || null;
-
-  // Resolve preview data for live card
-  const previewData = useMemo(() => {
-    if (!selectedTemplate) return null;
-    return resolveTemplateMessage({
-      templateName: selectedTemplate.name,
-      templateParams,
-      headerType: templateHeaderType || undefined,
-      headerValue: templateMedia.headerValue || '',
-      knownTemplates: channelTemplates,
-      carouselCards,
-    });
-  }, [selectedTemplate, templateParams, templateHeaderType, templateMedia, channelTemplates, carouselCards]);
+  const campaignAudience = toCampaignAudience(audience);
+  const audienceCount = useAudienceSummary(selectedChannelId, campaignAudience);
+  /** Contacts who opted out are skipped, so they do not count as recipients. */
+  const recipientCount = audienceCount.summary ? audienceCount.summary.total - audienceCount.summary.optedOut : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -305,16 +174,14 @@ export const NewCampaignPage: React.FC = () => {
 
     if (campaignType === 'broadcast') {
       if (broadcastSubtype === 'template') {
-        if (!selectedTemplate) {
+        if (!broadcastDraft) {
           showToast('Please select a WhatsApp template for this broadcast', 'error');
           return;
         }
-        if (getCarouselComponent(selectedTemplate)) {
-          const carouselError = validateSendCards(selectedTemplate, carouselCards);
-          if (carouselError) {
-            showToast(carouselError, 'error');
-            return;
-          }
+        const templateError = getTemplateDraftError(broadcastDraft);
+        if (templateError) {
+          showToast(templateError, 'error');
+          return;
         }
       } else {
         if (!broadcastMessage.trim()) {
@@ -324,72 +191,50 @@ export const NewCampaignPage: React.FC = () => {
       }
     }
 
-    if (campaignType === 'drip' && dripSteps.length === 0) {
-      showToast('Please add at least one drip step', 'error');
-      return;
-    }
-
     if (campaignType === 'drip') {
-      const emptyStep = dripSteps.findIndex((step) => !step.text.trim());
-      if (emptyStep >= 0) {
-        showToast(`Drip step ${emptyStep + 1} needs a message`, 'error');
+      const stepError = getDripStepsError(dripSteps, isWhatsAppChannel);
+      if (stepError) {
+        showToast(stepError, 'error');
         return;
       }
     }
 
-    if (targetedContacts.length === 0) {
-      showToast('No contacts match the selected audience criteria. Add contacts or select different tags.', 'error');
+    if (!campaignAudience) {
+      showToast(audience.mode === 'tags' ? 'Select at least one tag' : 'Select at least one contact', 'error');
+      return;
+    }
+    if (audienceCount.summary?.total === 0) {
+      showToast('No contacts match this audience', 'error');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const contactIds = targetedContacts.map((c) => c.id);
-
-      let definitionPayload: any;
+      let definition: Record<string, unknown>;
       if (campaignType === 'flow') {
-        definitionPayload = { flowId: selectedFlowId, tags: selectedTags };
-      } else if (campaignType === 'broadcast') {
-        if (broadcastSubtype === 'template' && selectedTemplate) {
-          definitionPayload = {
-            templateName: selectedTemplate.name,
-            templateLanguage: selectedTemplate.language || 'en',
-            templateParams,
-            headerType: templateHeaderType || undefined,
-            headerValue: templateMedia.headerValue || undefined,
-            mediaStorageKey: templateMedia.mediaStorageKey || undefined,
-            filename: templateMedia.filename || undefined,
-            carouselCards: getCarouselComponent(selectedTemplate) ? carouselCards : undefined,
-            tags: selectedTags,
-          };
-        } else {
-          definitionPayload = { text: broadcastMessage.trim(), tags: selectedTags };
-        }
+        definition = { flowId: selectedFlowId };
+      } else if (campaignType === 'drip') {
+        definition = { steps: toDripSteps(dripSteps, isWhatsAppChannel) };
+      } else if (broadcastSubtype === 'template' && broadcastDraft) {
+        const { name: templateName, language, params, ...content } = toTemplateMessage(broadcastDraft);
+        definition = { templateName, templateLanguage: language, templateParams: params, ...content };
       } else {
-        definitionPayload = {
-          steps: dripSteps.map(({ delayHours, text }) => ({ delayHours, text: text.trim() })),
-        };
+        definition = { text: broadcastMessage.trim() };
       }
 
-      await campaignsApi.create({
+      const campaign = await campaignsApi.create({
         name: name.trim(),
         type: campaignType,
         channelId: selectedChannelId,
-        contactIds,
-        tags: audienceMode === 'tags' && selectedTags.length > 0 ? selectedTags : undefined,
-        flowId: campaignType === 'flow' ? selectedFlowId : undefined,
-        templateName:
-          campaignType === 'broadcast' && broadcastSubtype === 'template' && selectedTemplate
-            ? selectedTemplate.name
-            : undefined,
-        message:
-          campaignType === 'broadcast' && broadcastSubtype === 'text'
-            ? broadcastMessage.trim()
-            : undefined,
-        definition: definitionPayload,
+        audience: campaignAudience,
+        definition,
       });
 
-      showToast(`Campaign "${name}" created with ${contactIds.length} recipients!`, 'success');
+      if (campaign.launch_problem) {
+        showToast(`Saved as a draft, but it cannot be sent yet. ${campaign.launch_problem}`, 'error', 10000);
+      } else {
+        showToast(`Campaign "${name}" created with ${campaign.total_recipients ?? 0} recipients!`, 'success');
+      }
       navigate('/campaigns');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create campaign', 'error');
@@ -406,17 +251,17 @@ export const NewCampaignPage: React.FC = () => {
   const healthWarnings = useMemo(() => {
     if (!selectedChannel || selectedChannel.type !== 'whatsapp') return [];
     const warnings = numberHealthWarnings(selectedChannel);
-    const templateQuality = (selectedTemplate?.quality_score ?? '').toUpperCase();
+    const templateQuality = (broadcastDraft?.template.quality_score ?? '').toUpperCase();
     if (templateQuality === 'RED') {
       warnings.push('The selected template has a RED quality score. Meta may pause it, which would stop this campaign.');
     } else if (templateQuality === 'YELLOW') {
       warnings.push('The selected template has a YELLOW quality score. Recipients are reacting badly to it.');
     }
     return warnings;
-  }, [selectedChannel, selectedTemplate]);
+  }, [selectedChannel, broadcastDraft]);
   const tierCapacity = useMemo(
-    () => calculateTierCapacity(targetedContacts.length, tierInfo.limit),
-    [targetedContacts.length, tierInfo.limit]
+    () => calculateTierCapacity(recipientCount, tierInfo.limit),
+    [recipientCount, tierInfo.limit]
   );
 
   if (isLoading) {
@@ -623,6 +468,12 @@ export const NewCampaignPage: React.FC = () => {
                     </option>
                   ))}
                 </select>
+                {isWhatsAppChannel && (
+                  <p className="text-[11px] text-gray-500">
+                    WhatsApp only delivers approved templates to people who have not written in the last 24 hours, so the
+                    first message on every path of the flow must be an approved template.
+                  </p>
+                )}
               </div>
 
               {/* Selected Flow Details Card */}
@@ -726,233 +577,15 @@ export const NewCampaignPage: React.FC = () => {
 
               {/* Template Mode */}
               {broadcastSubtype === 'template' && isWhatsAppChannel ? (
-                <div className="space-y-5">
-                  {/* Template Picker */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                        Select Approved Meta Template
-                      </label>
-                      <span className="text-[11px] text-gray-500">
-                        {channelTemplates.length} approved templates available
-                      </span>
-                    </div>
-
-                    {isLoadingTemplates ? (
-                      <div className="p-3 bg-gray-50 border rounded-xl flex items-center gap-2 text-xs text-gray-500">
-                        <Spinner size="sm" />
-                        <span>Loading templates from Meta...</span>
-                      </div>
-                    ) : channelTemplates.length === 0 ? (
-                      <div className="p-5 bg-amber-50 rounded-xl border border-amber-200 text-center space-y-2">
-                        <AlertTriangle className="w-6 h-6 text-amber-600 mx-auto" />
-                        <h4 className="text-xs font-bold text-amber-900">No Approved Templates Found</h4>
-                        <p className="text-xs text-amber-700">
-                          This WhatsApp channel doesn't have any approved templates synced. Please sync templates in Channel Settings or create new templates in Meta Business Suite.
-                        </p>
-                      </div>
-                    ) : (
-                      <select
-                        value={selectedTemplate?.name || ''}
-                        onChange={(e) => {
-                          const t = channelTemplates.find((x) => x.name === e.target.value);
-                          if (t) handleSelectTemplate(t);
-                        }}
-                        className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm bg-white font-medium focus:outline-none focus:border-primary-500"
-                        required
-                      >
-                        {channelTemplates.map((t) => (
-                          <option key={t.name} value={t.name}>
-                            {t.name} ({t.category || 'MARKETING'} • {t.language || 'en'})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-
-                  {selectedTemplate && (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                      {/* Left: Media Uploader & Parameter Fields */}
-                      <div className="space-y-4">
-                        {/* Template Header Media Uploader */}
-                        {templateHeaderType && (
-                          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                            <TemplateMediaUploader
-                              headerType={templateHeaderType}
-                              value={templateMedia}
-                              onChange={setTemplateMedia}
-                              allowVariables={true}
-                              label={`Template Header ${templateHeaderType}`}
-                              description={
-                                templateHeaderType === 'TEXT'
-                                  ? 'Enter text or variable for the template header.'
-                                  : `Upload ${templateHeaderType.toLowerCase()} file or specify dynamic media URL.`
-                              }
-                            />
-                          </div>
-                        )}
-
-                        {/* Template Body Parameters */}
-                        {Object.keys(templateParams).length > 0 && (
-                          <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-                                Template Body Parameters
-                              </h4>
-                              <span className="text-[10px] text-gray-500">
-                                {Object.keys(templateParams).length} variables
-                              </span>
-                            </div>
-
-                            <div className="space-y-2.5">
-                              {Object.keys(templateParams).map((key) => (
-                                <div key={key} className="space-y-1">
-                                  <div className="flex items-center justify-between">
-                                    <label className="text-[11px] font-semibold text-gray-700">
-                                      Parameter <code>&#123;&#123;{key}&#125;&#125;</code>:
-                                    </label>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setTemplateParams((prev) => ({
-                                          ...prev,
-                                          [key]: '{{name}}',
-                                        }))
-                                      }
-                                      className="text-[10px] text-primary-600 hover:text-primary-700 font-semibold"
-                                    >
-                                      Use Contact Name (&#123;&#123;name&#125;&#125;)
-                                    </button>
-                                  </div>
-                                  <Input
-                                    value={templateParams[key] || ''}
-                                    onChange={(e) =>
-                                      setTemplateParams((prev) => ({
-                                        ...prev,
-                                        [key]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder={`Value for {{${key}}} or {{name}}`}
-                                    className="text-xs py-1.5"
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Carousel cards: media + values per card */}
-                        {getCarouselComponent(selectedTemplate) && (
-                          <CarouselSendEditor
-                            template={selectedTemplate}
-                            value={carouselCards}
-                            onChange={setCarouselCards}
-                            allowVariables={true}
-                            disabled={isSubmitting}
-                          />
-                        )}
-                      </div>
-
-                      {/* Right: Live Interactive WhatsApp Card Preview */}
-                      <div className="space-y-2">
-                        <span className="text-xs font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
-                          <Eye className="w-3.5 h-3.5 text-primary-600" />
-                          Live WhatsApp HSM Preview
-                        </span>
-
-                        <div className="p-4 rounded-2xl bg-gradient-to-b from-[#e5ddd5]/60 to-[#d1d7db]/40 border border-gray-300 shadow-inner">
-                          {previewData && (
-                            <div className="max-w-sm mx-auto bg-white rounded-2xl shadow-md border border-gray-200 overflow-hidden text-gray-900 text-xs">
-                              {/* Header Rendering */}
-                              {previewData.headerType === 'IMAGE' && (
-                                <div className="bg-slate-100 border-b border-gray-100 flex items-center justify-center min-h-[160px] max-h-[220px] overflow-hidden relative">
-                                  {previewData.headerMediaUrl ? (
-                                    <img
-                                      src={previewData.headerMediaUrl}
-                                      alt="Header Media"
-                                      className="w-full h-auto object-cover"
-                                      onError={(e) => {
-                                        (e.target as HTMLElement).style.display = 'none';
-                                      }}
-                                    />
-                                  ) : (
-                                    <div className="p-6 text-center text-slate-400 space-y-1">
-                                      <ImageIcon className="w-8 h-8 mx-auto stroke-1 text-slate-400" />
-                                      <p className="text-[10px]">Header Image Preview</p>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {previewData.headerType === 'VIDEO' && (
-                                <div className="bg-slate-900 text-white p-6 flex flex-col items-center justify-center min-h-[140px] text-center">
-                                  <Video className="w-8 h-8 mb-1 text-emerald-400" />
-                                  <span className="text-[11px] font-semibold">Video Header Attached</span>
-                                  {templateMedia.filename && (
-                                    <span className="text-[9px] text-slate-400 font-mono mt-0.5">
-                                      {templateMedia.filename}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-
-                              {previewData.headerType === 'DOCUMENT' && (
-                                <div className="p-3 bg-slate-50 border-b border-slate-100 flex items-center gap-2.5">
-                                  <div className="p-2 rounded-lg bg-rose-100 text-rose-600">
-                                    <FileText className="w-5 h-5" />
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-[11px] font-bold text-gray-900 truncate">
-                                      {templateMedia.filename || 'Document Attachment.pdf'}
-                                    </p>
-                                    <p className="text-[9px] text-gray-500">PDF • Document Attachment</p>
-                                  </div>
-                                </div>
-                              )}
-
-                              {previewData.headerType === 'TEXT' && previewData.headerText && (
-                                <div className="p-3 pb-1 font-bold text-sm text-gray-900 border-b border-gray-50">
-                                  {previewData.headerText}
-                                </div>
-                              )}
-
-                              {/* Body Text */}
-                              <div className="p-3.5 space-y-2 whitespace-pre-wrap leading-relaxed text-gray-800 text-[11px]">
-                                {previewData.bodyText.replace(/{{name}}/g, 'Alex')}
-                              </div>
-
-                              {/* Footer Text */}
-                              {previewData.footerText && (
-                                <div className="px-3.5 pb-2 text-[10px] text-gray-400">
-                                  {previewData.footerText}
-                                </div>
-                              )}
-
-                              {/* Interactive Action Buttons */}
-                              {previewData.buttons && previewData.buttons.length > 0 && (
-                                <div className="border-t border-gray-100 divide-y divide-gray-100 bg-gray-50/50">
-                                  {previewData.buttons.map((btn, idx) => (
-                                    <div
-                                      key={idx}
-                                      className="py-2 px-3 text-center font-semibold text-[11px] text-emerald-600 hover:bg-emerald-50/50 flex items-center justify-center gap-1.5"
-                                    >
-                                      {btn.type === 'PHONE_NUMBER' && <Phone className="w-3 h-3" />}
-                                      {btn.type === 'URL' && <ExternalLink className="w-3 h-3" />}
-                                      <span>{btn.text}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {previewData && previewData.carouselCards.length > 0 && (
-                            <CarouselCardStrip cards={previewData.carouselCards} className="mt-2 max-w-sm mx-auto" />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <TemplateMessageEditor
+                  id="broadcast"
+                  templates={channelTemplates}
+                  isLoading={isLoadingTemplates}
+                  draft={broadcastDraft}
+                  onChange={setBroadcastDraft}
+                  attributeKeys={attributeKeys}
+                  disabled={isSubmitting}
+                />
               ) : (
                 /* Plain Text Broadcast */
                 <div className="space-y-3">
@@ -969,7 +602,8 @@ export const NewCampaignPage: React.FC = () => {
                       required
                     />
                     <p className="text-[11px] text-gray-500">
-                      Tip: Use <code>&#123;&#123;name&#125;&#125;</code> to personalize each message with the contact's name.
+                      Tip: Use <code>&#123;&#123;name&#125;&#125;</code> to personalize each message with the contact's name, or{' '}
+                      <code>&#123;&#123;name|there&#125;&#125;</code> to write “there” when the name is empty.
                     </p>
                   </div>
 
@@ -979,7 +613,7 @@ export const NewCampaignPage: React.FC = () => {
                         <Eye className="w-3.5 h-3.5" /> Sample Preview (Interpolated)
                       </span>
                       <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs text-gray-800 shadow-xs max-w-md">
-                        {broadcastMessage.replace(/{{name}}/g, 'Alex')}
+                        {fillSampleName(broadcastMessage)}
                       </div>
                     </div>
                   )}
@@ -990,246 +624,32 @@ export const NewCampaignPage: React.FC = () => {
 
           {/* 3. Drip Sequence */}
           {campaignType === 'drip' && (
-            <div className="space-y-4">
-              {dripSteps.map((step, index) => (
-                <div key={index} className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="purple" size="md">
-                        Step {step.stepNumber}
-                      </Badge>
-                      <div className="flex items-center gap-1.5 text-xs text-gray-600">
-                        <Clock className="w-3.5 h-3.5 text-gray-400" />
-                        <span>Delay:</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={step.delayHours}
-                          onChange={(e) =>
-                            handleUpdateDripStep(index, 'delayHours', Number(e.target.value) || 0)
-                          }
-                          className="w-16 px-2 py-0.5 text-xs rounded-lg border border-gray-200 bg-white font-mono"
-                        />
-                        <span>hours after previous step</span>
-                      </div>
-                    </div>
-
-                    {dripSteps.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveDripStep(index)}
-                        className="p-1 rounded text-gray-400 hover:text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <textarea
-                    rows={2}
-                    placeholder="Enter message for this drip step..."
-                    value={step.text}
-                    onChange={(e) => handleUpdateDripStep(index, 'text', e.target.value)}
-                    className="w-full rounded-xl border border-gray-200 p-2.5 text-xs bg-white focus:outline-none focus:border-purple-500"
-                    required
-                  />
-                </div>
-              ))}
-
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                onClick={handleAddDripStep}
-                icon={<Plus className="w-4 h-4" />}
-              >
-                Add Next Drip Step
-              </Button>
-            </div>
+            <DripStepsEditor
+              steps={dripSteps}
+              onChange={setDripSteps}
+              usesTemplates={isWhatsAppChannel}
+              templates={channelTemplates}
+              isLoadingTemplates={isLoadingTemplates}
+              attributeKeys={attributeKeys}
+              disabled={isSubmitting}
+            />
           )}
         </Card>
 
         {/* Step 3: Audience Criteria & Dynamic Target Count */}
         <Card className="p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-gray-100">
-            <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider flex items-center gap-2">
-              <Users className="w-4 h-4 text-primary-600" />
-              3. Target Audience Selection
-            </h2>
+          <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider flex items-center gap-2 pb-3 border-b border-gray-100">
+            <Users className="w-4 h-4 text-primary-600" />
+            3. Target Audience Selection
+          </h2>
 
-            {/* Dynamic Real-time Audience Badge */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-gray-500">Targeted Audience:</span>
-              <div className="px-3 py-1 rounded-xl bg-gradient-to-r from-primary-600 to-indigo-600 text-white font-bold text-xs shadow-xs flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5" />
-                <span>{targetedContacts.length} Contacts</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Audience Selection Tabs */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAudienceMode('tags')}
-              className={cn(
-                'px-4 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5',
-                audienceMode === 'tags'
-                  ? 'bg-primary-600 text-white shadow-xs'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              )}
-            >
-              <TagIcon className="w-3.5 h-3.5" />
-              Filter by Tags (followup, up, mp...)
-            </button>
-            <button
-              type="button"
-              onClick={() => setAudienceMode('manual')}
-              className={cn(
-                'px-4 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5',
-                audienceMode === 'manual'
-                  ? 'bg-primary-600 text-white shadow-xs'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              )}
-            >
-              <Users className="w-3.5 h-3.5" />
-              Manual Contact Selection
-            </button>
-          </div>
-
-          {/* Tag Filter Mode UI */}
-          {audienceMode === 'tags' && (
-            <div className="space-y-4 p-4 rounded-2xl bg-gray-50 border border-gray-200">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-800 flex items-center justify-between">
-                  <span>Select Audience Tags to Include:</span>
-                  <span className="text-[11px] font-normal text-gray-500">
-                    {selectedTags.length === 0 ? 'All contacts on channel' : `${selectedTags.length} tags selected`}
-                  </span>
-                </label>
-                <p className="text-[11px] text-gray-500">
-                  Select one or more tags (e.g. <code>followup</code>, <code>up</code>, <code>mp</code>). If no tag is selected, all contacts on the channel will be targeted.
-                </p>
-              </div>
-
-              {/* Tag Badges Selectors */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setSelectedTags([])}
-                  className={cn(
-                    'px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all',
-                    selectedTags.length === 0
-                      ? 'bg-gray-900 text-white border-gray-900 shadow-xs'
-                      : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'
-                  )}
-                >
-                  All Contacts (No Tag Filter)
-                </button>
-
-                {Array.from(new Set(['followup', 'up', 'mp', 'vip', 'lead', ...availableTags])).map((tag) => {
-                  const isSelected = selectedTags.includes(tag.toLowerCase());
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => handleToggleTag(tag)}
-                      className={cn(
-                        'px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all flex items-center gap-1.5',
-                        isSelected
-                          ? 'bg-primary-600 text-white border-primary-600 shadow-xs'
-                          : 'bg-white text-gray-700 border-gray-200 hover:border-primary-300'
-                      )}
-                    >
-                      <span>#{tag}</span>
-                      {isSelected && <CheckCircle2 className="w-3 h-3 text-white" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Audience Preview Summary */}
-              <div className="pt-3 border-t border-gray-200/80 flex items-center justify-between text-xs text-gray-700">
-                <div className="flex items-center gap-1.5">
-                  <Info className="w-4 h-4 text-primary-600" />
-                  <span>
-                    Matching <b>{targetedContacts.length}</b> contacts from database
-                  </span>
-                </div>
-                <Link to="/contacts" target="_blank" className="text-primary-600 hover:underline font-semibold">
-                  Manage Contacts & Tags ↗
-                </Link>
-              </div>
-            </div>
-          )}
-
-          {/* Manual Selection Mode UI */}
-          {audienceMode === 'manual' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-gray-500 font-semibold">
-                  {selectedContactIds.size} contacts selected manually
-                </span>
-                <button
-                  type="button"
-                  onClick={handleSelectAllContacts}
-                  className="text-xs text-primary-600 hover:text-primary-700 font-semibold"
-                >
-                  {selectedContactIds.size === contacts.length ? 'Deselect All' : 'Select All'}
-                </button>
-              </div>
-
-              <div className="max-h-60 overflow-y-auto border border-gray-200 rounded-xl divide-y divide-gray-100 bg-white">
-                {contacts.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-gray-400">
-                    No contacts found. Please import contacts first.
-                  </div>
-                ) : (
-                  contacts.map((contact) => {
-                    const isSelected = selectedContactIds.has(contact.id);
-                    const rawTags = contact.attributes?.tags || (contact as any).tags || [];
-                    const tags: string[] = Array.isArray(rawTags) ? rawTags : [];
-                    const externalId = contact.externalId || contact.external_id || '';
-
-                    return (
-                      <div
-                        key={contact.id}
-                        onClick={() => handleToggleContact(contact.id)}
-                        className={cn(
-                          'p-3 flex items-center justify-between cursor-pointer transition-colors hover:bg-slate-50',
-                          isSelected && 'bg-primary-50/40'
-                        )}
-                      >
-                        <div className="flex items-center gap-3">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => handleToggleContact(contact.id)}
-                            className="w-4 h-4 rounded border-gray-300 text-primary-600"
-                          />
-                          <div>
-                            <p className="text-xs font-semibold text-gray-900">{contact.name || 'Unnamed'}</p>
-                            <p className="text-[11px] text-gray-500 font-mono">{externalId}</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1">
-                          {tags.slice(0, 3).map((t) => (
-                            <span
-                              key={t}
-                              className="text-[9px] font-semibold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded"
-                            >
-                              #{t}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
+          <AudiencePicker
+            channelId={selectedChannelId}
+            availableTags={availableTags}
+            value={audience}
+            onChange={setAudience}
+            count={audienceCount}
+          />
 
           {/* WhatsApp 24-Hour Messaging Tier Capacity & Health Status */}
           {isWhatsAppChannel && (
@@ -1285,7 +705,7 @@ export const NewCampaignPage: React.FC = () => {
                     {tierInfo.label}
                   </span>
                   <span className="text-xs font-mono font-bold">
-                    {targetedContacts.length} / {tierInfo.formattedLimit} ({tierCapacity.percentage}%)
+                    {recipientCount} / {tierInfo.formattedLimit} ({tierCapacity.percentage}%)
                   </span>
                 </div>
               </div>
@@ -1320,7 +740,7 @@ export const NewCampaignPage: React.FC = () => {
                     <div>
                       <span>⚠️ Audience Exceeds WhatsApp 24-Hour Tier Capacity by {tierCapacity.exceededBy} Contacts!</span>
                       <p className="font-normal text-[11px] text-rose-900/80 mt-0.5 leading-relaxed">
-                        Your targeted audience ({targetedContacts.length} contacts) exceeds your Meta channel limit of {tierInfo.formattedLimit} unique conversations per 24 hours. Messages sent beyond this limit will be rejected by Meta Cloud API (Error 131048 / 131056).
+                        Your targeted audience ({recipientCount} contacts) exceeds your Meta channel limit of {tierInfo.formattedLimit} unique conversations per 24 hours. Messages sent beyond this limit will be rejected by Meta Cloud API (Error 131048 / 131056).
                       </p>
                     </div>
                   </div>
@@ -1329,10 +749,7 @@ export const NewCampaignPage: React.FC = () => {
                     <p className="font-bold text-gray-900">Recommended Actionable Mitigations:</p>
                     <ul className="list-disc list-inside space-y-0.5 pl-1 text-gray-600">
                       <li>
-                        <b>Filter by Tag:</b> Narrow down audience using tags (e.g. <code>#followup</code>, <code>#vip</code>) to broadcast under {tierInfo.formattedLimit} contacts.
-                      </li>
-                      <li>
-                        <b>Use Timed Drips:</b> Switch campaign type to <b>Timed Drip Sequence</b> to stagger outbound messages across multiple days.
+                        <b>Filter by Tag:</b> Choose tags so that the campaign reaches fewer than {tierInfo.formattedLimit} contacts.
                       </li>
                       <li>
                         <b>Scale Meta Tier:</b> Complete Meta Business Verification in Meta Business Suite to scale from Tier 250 to Tier 1K (1,000 / day) or higher.
@@ -1372,7 +789,7 @@ export const NewCampaignPage: React.FC = () => {
           {isWhatsAppChannel && tierCapacity.isExceeded ? (
             <div className="flex items-center gap-1.5 text-xs text-rose-700 font-semibold bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>Audience exceeds 24h tier limit ({targetedContacts.length} &gt; {tierInfo.formattedLimit}). Messages past the cap will fail.</span>
+              <span>Audience exceeds 24h tier limit ({recipientCount} &gt; {tierInfo.formattedLimit}). Messages past the cap will fail.</span>
             </div>
           ) : (
             <div />
@@ -1391,8 +808,8 @@ export const NewCampaignPage: React.FC = () => {
               icon={<Save className="w-4 h-4" />}
             >
               {tierCapacity.isExceeded
-                ? `Create Campaign (${targetedContacts.length} Recipients - Exceeds Tier)`
-                : `Create & Prepare Campaign (${targetedContacts.length} Recipients)`}
+                ? `Create Campaign (${recipientCount} Recipients - Exceeds Tier)`
+                : `Create & Prepare Campaign (${recipientCount} Recipients)`}
             </Button>
           </div>
         </div>
