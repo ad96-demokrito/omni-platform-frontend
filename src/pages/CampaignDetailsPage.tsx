@@ -53,10 +53,7 @@ import { DripSchedulerNote } from '../components/campaigns/DripSchedulerNote';
 import { CampaignControls } from '../components/campaigns/CampaignControls';
 import { getDeliveryFailure } from '../utils/whatsapp-errors';
 import { describeCampaignLaunch, describeDripStep } from '../utils/campaign-send';
-import {
-  resolveTemplateMessage,
-  findTemplateByName,
-} from '../utils/whatsapp-templates';
+import { resolveTemplateMessage } from '../utils/whatsapp-templates';
 
 // How often the page re-reads analytics while messages are still being sent or awaiting receipts
 const LIVE_REFRESH_MS = 10_000;
@@ -241,6 +238,7 @@ export const CampaignDetailsPage: React.FC = () => {
     if (!campaign || campaign.type !== 'broadcast' || !def.templateName) return null;
     return resolveTemplateMessage({
       templateName: def.templateName,
+      templateLanguage: def.templateLanguage,
       templateParams: def.templateParams || {},
       headerType: def.headerType,
       headerValue: def.headerValue || '',

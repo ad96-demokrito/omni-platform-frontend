@@ -21,6 +21,7 @@ import {
   Server,
 } from 'lucide-react';
 import { systemApi } from '../api';
+import { downloadBlob } from '../utils/download';
 import type {
   SystemLogEntry,
   SystemLogLevel,
@@ -94,6 +95,14 @@ export const SystemLogsPage: React.FC = () => {
     },
     [selectedLevel, selectedModule, searchQuery, limit, showToast]
   );
+
+  const handleDownloadLog = async (type: 'app' | 'error') => {
+    try {
+      downloadBlob(await systemApi.downloadLog(type), `${type}.log`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not download the log file', 'error');
+    }
+  };
 
   // Initial load & when filters change
   useEffect(() => {
@@ -257,10 +266,7 @@ export const SystemLogsPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              const url = systemApi.getDownloadLogUrl('app');
-              window.open(url, '_blank');
-            }}
+            onClick={() => handleDownloadLog('app')}
             icon={<Download className="w-3.5 h-3.5" />}
           >
             Download app.log
@@ -269,10 +275,7 @@ export const SystemLogsPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              const url = systemApi.getDownloadLogUrl('error');
-              window.open(url, '_blank');
-            }}
+            onClick={() => handleDownloadLog('error')}
             icon={<Download className="w-3.5 h-3.5 text-rose-500" />}
           >
             Download error.log

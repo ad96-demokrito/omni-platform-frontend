@@ -39,11 +39,9 @@ export function phoneStatusIsBad(status: string | null | undefined): boolean {
   return BAD_PHONE_STATUSES.has((status ?? '').toUpperCase());
 }
 
-/** Template statuses that stop a template from being sent. */
-const UNSENDABLE_TEMPLATE_STATUSES = new Set(['PAUSED', 'DISABLED']);
-
-export function templateIsUnsendable(status: string | null | undefined): boolean {
-  return UNSENDABLE_TEMPLATE_STATUSES.has((status ?? '').toUpperCase());
+/** WhatsApp only delivers approved templates: pending, rejected, paused and disabled ones are refused. */
+export function isTemplateSendable(template: { status?: string | null }): boolean {
+  return (template.status ?? '').toUpperCase() === 'APPROVED';
 }
 
 /** "FLAGGED" -> "Flagged", "RATE_LIMITED" -> "Rate limited". */

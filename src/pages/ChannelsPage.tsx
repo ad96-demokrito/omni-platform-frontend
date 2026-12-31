@@ -584,10 +584,10 @@ export const ChannelsPage: React.FC = () => {
 
   // Meta reports a review outcome (approved / rejected / ...) through the webhook; refresh the open list.
   const handleTemplateStatusEvent = useCallback(
-    (event: { channelId?: string; templateName?: string; event?: string }) => {
-      if (!isTemplatesModalOpen || !activeChannel || event?.channelId !== activeChannel.id) return;
+    ({ data }: RealtimeMessageEvent<{ channelId?: string; templateName?: string; event?: string }>) => {
+      if (!isTemplatesModalOpen || !activeChannel || data?.channelId !== activeChannel.id) return;
       void fetchTemplates(activeChannel.id, false);
-      showToast(`Template "${event.templateName}" is now ${String(event.event || 'updated').toLowerCase()}.`, 'info');
+      showToast(`Template "${data.templateName}" is now ${String(data.event || 'updated').toLowerCase()}.`, 'info');
     },
     [isTemplatesModalOpen, activeChannel]
   );

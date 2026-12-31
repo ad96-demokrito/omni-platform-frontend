@@ -107,7 +107,7 @@ class ApiClient {
         const errorData = await response.json();
         errorMsg = errorData.error || errorData.message || errorMsg;
       } catch {}
-      throw new Error(errorMsg);
+      throw new ApiError(errorMsg, 401);
     }
 
     // Handle other error responses

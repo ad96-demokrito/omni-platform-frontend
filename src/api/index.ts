@@ -430,10 +430,8 @@ export const systemApi = {
 
   clearLogs: () => apiClient.post<{ success: boolean; message: string }>('/system/logs/clear'),
 
-  getDownloadLogUrl: (type: 'app' | 'error' = 'app') => {
-    const token = apiClient.getToken();
-    return `/api/system/logs/download?type=${type}${token ? `&token=${encodeURIComponent(token)}` : ''}`;
-  },
+  downloadLog: (type: 'app' | 'error') =>
+    apiClient.get<Blob>('/system/logs/download', { type }, { responseType: 'blob' }),
 };
 
 // ==================== COMMERCE & PRODUCTS API ====================
@@ -865,6 +863,13 @@ export const webchatVisitorApi = {
     apiClient.post<VisitorSessionInitResponse>('/webchat/init', data, {
       skipAuthRedirect: true,
       ...(data.parentOrigin ? { headers: { 'x-parent-origin': data.parentOrigin } } : {}),
+    }),
+
+  /** A single-use ticket that opens one live connection (/ws?ticket=...) within a minute. */
+  createSocketTicket: (token: string) =>
+    apiClient.post<{ ticket: string }>('/webchat/socket-ticket', undefined, {
+      headers: { Authorization: `Bearer ${token}` },
+      skipAuthRedirect: true,
     }),
 
   getMessages: (token: string) =>

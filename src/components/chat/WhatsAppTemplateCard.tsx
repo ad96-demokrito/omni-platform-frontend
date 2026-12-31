@@ -21,11 +21,14 @@ interface WhatsAppTemplateCardProps {
     id?: string;
     text?: string;
     mediaUrl?: string;
+    mediaStorageKey?: string;
     content?: Record<string, any>;
     type?: string;
     direction?: 'inbound' | 'outbound';
   };
   knownTemplates?: WhatsAppTemplate[];
+  /** The conversation's channel, whose registered templates are used when `knownTemplates` is not given. */
+  channelId?: string;
   onQuickReplyClick?: (replyText: string) => void;
   isOutbound?: boolean;
 }
@@ -33,6 +36,7 @@ interface WhatsAppTemplateCardProps {
 export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
   message,
   knownTemplates,
+  channelId,
   onQuickReplyClick,
   isOutbound = false,
 }) => {
@@ -43,11 +47,13 @@ export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
     templateName: message.content?.templateName || message.content?.template_name,
     templateParams: message.content?.templateParams,
     headerType: message.content?.headerType,
-    headerValue: message.content?.headerValue || message.content?.mediaUrl || message.mediaUrl,
+    // For a file we hold, the stored header value is an unsigned link; `mediaUrl` is the signed one.
+    headerValue: (message.mediaStorageKey && message.mediaUrl) || message.content?.headerValue || message.content?.mediaUrl || message.mediaUrl,
     mediaUrl: message.mediaUrl,
     content: message.content,
     rawText: message.text,
     knownTemplates,
+    channelId,
   });
 
   const {

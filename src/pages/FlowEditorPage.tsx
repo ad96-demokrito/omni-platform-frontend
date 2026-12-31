@@ -81,6 +81,9 @@ import { FlowToolbar } from '../components/flow/FlowToolbar';
 import { FlowNodeHelpModal } from '../components/flow/FlowNodeHelpModal';
 import { FlowPublishDialog } from '../components/flow/FlowPublishDialog';
 import { FlowHistoryPanel } from '../components/flow/FlowHistoryPanel';
+import { getFillableHeader, templateKey } from '../utils/template-message';
+import { findTemplate } from '../utils/whatsapp-templates';
+import { isTemplateSendable } from '../lib/whatsapp-health';
 import { changedNodeBadges, diffFlowDefinitions } from '../utils/flow-diff';
 import {
   EMPTY_HANDOFF_FORM,
@@ -229,15 +232,22 @@ const FlowEditorCanvas: React.FC = () => {
       .filter((n) => n.id !== editingNodeId);
   }, [nodes, editingNodeId]);
 
-  // Filter available templates strictly to APPROVED templates from Meta
+  // Templates that can be sent, once per name and language: a flow is not tied to one channel
   const approvedTemplates = useMemo(() => {
-    return availableTemplates.filter((t) => t.status === 'APPROVED');
+    const byKey = new Map(availableTemplates.filter(isTemplateSendable).map((t) => [templateKey(t), t]));
+    return Array.from(byKey.values());
   }, [availableTemplates]);
 
   // Selected template object from Meta catalog
   const selectedMetaTemplate = useMemo(() => {
-    return availableTemplates.find((t) => t.name === templateName);
-  }, [availableTemplates, templateName]);
+    return findTemplate(approvedTemplates, templateName, templateLanguage);
+  }, [approvedTemplates, templateName, templateLanguage]);
+
+  // A fixed text header is part of the template: it is shown in the preview but never sent as a value
+  const previewHeaderText =
+    templateHeaderType === 'TEXT'
+      ? templateMedia.headerValue || templateHeaderValue
+      : !templateHeaderType && selectedMetaTemplate?.components?.find((c) => c.type === 'HEADER')?.text;
 
   // Convert backend FlowDefinition into React Flow nodes & edges
   const convertDefToGraph = useCallback(
@@ -623,33 +633,17 @@ const FlowEditorCanvas: React.FC = () => {
   }, [knowledgeBases]);
 
   // When a user picks an approved template from Meta catalog
-  const handleSelectTemplate = (selectedTplName: string) => {
-    setTemplateName(selectedTplName);
-    const found = availableTemplates.find((t) => t.name === selectedTplName);
+  const handleSelectTemplate = (key: string) => {
+    const found = approvedTemplates.find((t) => templateKey(t) === key);
+    setTemplateName(found?.name ?? '');
     if (!found) return;
 
     setTemplateLanguage(found.language || 'en_US');
 
-    // 1. Header Component Decomposition
-    const headerComp = found.components?.find((c) => c.type === 'HEADER');
-    if (headerComp) {
-      const format = (headerComp.format as any) || (headerComp.text ? 'TEXT' : undefined);
-      setTemplateHeaderType(format);
-      const defaultHeaderVal =
-        format === 'TEXT' && headerComp.text
-          ? headerComp.text
-          : '';
-      setTemplateHeaderValue(defaultHeaderVal);
-      setTemplateMedia({
-        headerValue: defaultHeaderVal,
-        mediaStorageKey: undefined,
-        filename: undefined,
-      });
-    } else {
-      setTemplateHeaderType(undefined);
-      setTemplateHeaderValue('');
-      setTemplateMedia({});
-    }
+    // 1. Header: only what the sender must fill in. WhatsApp refuses a value for a fixed text header.
+    setTemplateHeaderType(getFillableHeader(found) ?? undefined);
+    setTemplateHeaderValue('');
+    setTemplateMedia({});
 
     // 2. Body Parameters Decomposition
     const bodyComp = found.components?.find((c) => c.type === 'BODY');
@@ -1707,14 +1701,19 @@ const FlowEditorCanvas: React.FC = () => {
                   {approvedTemplates.length > 0 ? (
                     <div className="space-y-1.5">
                       <select
-                        value={templateName}
+                        value={selectedMetaTemplate ? templateKey(selectedMetaTemplate) : templateName}
                         onChange={(e) => handleSelectTemplate(e.target.value)}
                         className="w-full rounded-xl border border-emerald-200 px-3.5 py-2 text-xs font-semibold bg-white text-gray-800 shadow-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                         required
                       >
                         <option value="">-- Choose Approved Template --</option>
+                        {templateName && !selectedMetaTemplate && (
+                          <option value={templateName}>
+                            ⚠️ {templateName} ({templateLanguage}): not approved on a connected number
+                          </option>
+                        )}
                         {approvedTemplates.map((t) => (
-                          <option key={t.id || t.name} value={t.name}>
+                          <option key={templateKey(t)} value={templateKey(t)}>
                             ✅ {t.name} ({t.category} • {t.language})
                           </option>
                         ))}
@@ -2260,9 +2259,9 @@ const FlowEditorCanvas: React.FC = () => {
                   <div className="flex-1 flex flex-col justify-start space-y-2 overflow-y-auto">
                     <div className="self-start max-w-[96%] bg-white rounded-2xl rounded-tl-xs shadow-md border border-gray-200/60 overflow-hidden">
                       {/* Media or Text Header Preview */}
-                      {templateHeaderType === 'TEXT' && (templateMedia.headerValue || templateHeaderValue) && (
+                      {previewHeaderText && (
                         <div className="p-3 pb-1 font-bold text-xs text-gray-900 border-b border-gray-100">
-                          {templateMedia.headerValue || templateHeaderValue}
+                          {previewHeaderText}
                         </div>
                       )}
 

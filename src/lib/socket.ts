@@ -1,4 +1,4 @@
-import { apiClient } from '../api/client';
+import { apiClient, ApiError } from '../api/client';
 import type { RealtimeMessageEvent } from '../types';
 
 export type RealtimeEventHandler<T = any> = (event: RealtimeMessageEvent<T>) => void;
@@ -15,6 +15,9 @@ export class RealtimeClient {
   private reconnectTimeout: any = null;
   private pingInterval: any = null;
   private isExplicitlyClosed = false;
+  private isRequestingTicket = false;
+  /** Raised by every connect and disconnect, so a ticket that arrives late is ignored. */
+  private connectAttempt = 0;
   private activeSubscriptions: Set<string> = new Set(['*']);
 
   constructor() {
@@ -50,6 +53,10 @@ export class RealtimeClient {
     };
   }
 
+  /**
+   * Opens the live connection. The login token never goes in the URL (URLs end up in proxy logs); a short-lived
+   * single-use ticket does, so every connection, including each reconnect, asks for a new one first.
+   */
   public connect(): void {
     const token = apiClient.getToken();
     if (!token) {
@@ -61,13 +68,36 @@ export class RealtimeClient {
       return;
     }
 
+    if (this.isRequestingTicket) return;
+
     this.isExplicitlyClosed = false;
     this.setStatus(this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
 
+    const attempt = ++this.connectAttempt;
+    this.isRequestingTicket = true;
+    apiClient
+      .post<{ ticket: string }>('/auth/socket-ticket', undefined, { skipAuthRedirect: true })
+      .then(({ ticket }) => {
+        if (attempt !== this.connectAttempt) return; // disconnected while waiting
+        this.isRequestingTicket = false;
+        this.openSocket(ticket);
+      })
+      .catch((err: unknown) => {
+        if (attempt !== this.connectAttempt) return;
+        this.isRequestingTicket = false;
+        this.setStatus('disconnected');
+        const status = err instanceof ApiError ? err.status : 0;
+        // This login may not open a live connection, so asking again cannot help.
+        if (status === 401 || status === 403) return;
+        this.scheduleReconnect();
+      });
+  }
+
+  private openSocket(ticket: string): void {
     try {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const host = window.location.host;
-      const wsUrl = `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`;
+      const wsUrl = `${protocol}//${host}/ws?ticket=${encodeURIComponent(ticket)}`;
 
       const ws = new WebSocket(wsUrl);
       this.socket = ws;
@@ -125,6 +155,8 @@ export class RealtimeClient {
 
   public disconnect(): void {
     this.isExplicitlyClosed = true;
+    this.connectAttempt++;
+    this.isRequestingTicket = false;
     this.stopHeartbeat();
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);

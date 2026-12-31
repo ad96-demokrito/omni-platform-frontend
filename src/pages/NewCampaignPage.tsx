@@ -25,7 +25,7 @@ import { useToast } from '../context/ToastContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { QualityBadge } from '../components/common/QualityBadge';
-import { numberHealthWarnings, phoneStatusIsBad } from '../lib/whatsapp-health';
+import { isTemplateSendable, numberHealthWarnings, phoneStatusIsBad } from '../lib/whatsapp-health';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
@@ -135,7 +135,7 @@ export const NewCampaignPage: React.FC = () => {
       .then((templates) => {
         if (!isCurrent) return;
         // Only approved templates can be launched.
-        const approved = (templates || []).filter((t) => t.status?.toUpperCase() === 'APPROVED');
+        const approved = (templates || []).filter(isTemplateSendable);
         setChannelTemplates(approved);
         if (approved.length > 0) setBroadcastDraft(createTemplateDraft(approved[0]));
       })

@@ -20,8 +20,12 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { webchatVisitorApi } from '../../api';
+import { ApiError } from '../../api/client';
 import { MEDIA_ACCEPT, validateMediaFile } from '../../utils/media-limits';
 import type { PublicWidgetConfig, VisitorSessionInitResponse, VisitorHandoffState, Message } from '../../types';
+
+const MIN_RECONNECT_DELAY_MS = 3000;
+const MAX_RECONNECT_DELAY_MS = 30000;
 
 export interface WebchatWidgetProps {
   widgetKey?: string;
@@ -76,6 +80,11 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  // Read by the live connection, which must not reconnect when the visitor opens the chat or mutes it.
+  const isOpenRef = useRef(isOpen);
+  const soundEnabledRef = useRef(soundEnabled);
+  isOpenRef.current = isOpen;
+  soundEnabledRef.current = soundEnabled;
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSentRef = useRef<number>(0);
   const isSendingRef = useRef<boolean>(false);
@@ -243,17 +252,27 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    const wsUrl = `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`;
 
-    let ws: WebSocket;
-    let reconnectTimeout: ReturnType<typeof setTimeout>;
+    let isCancelled = false;
+    let reconnectDelay = MIN_RECONNECT_DELAY_MS;
+    let reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
 
-    const connectWebSocket = () => {
+    const scheduleReconnect = () => {
+      if (isCancelled) return;
+      reconnectTimeout = setTimeout(connectWebSocket, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY_MS);
+    };
+
+    // The chat token never goes in the URL (URLs end up in proxy logs): each connection uses a single-use ticket.
+    const connectWebSocket = async () => {
       try {
-        ws = new WebSocket(wsUrl);
+        const { ticket } = await webchatVisitorApi.createSocketTicket(token);
+        if (isCancelled) return;
+        const ws = new WebSocket(`${protocol}//${host}/ws?ticket=${encodeURIComponent(ticket)}`);
         wsRef.current = ws;
 
         ws.onopen = () => {
+          reconnectDelay = MIN_RECONNECT_DELAY_MS;
           ws.send(
             JSON.stringify({
               type: 'subscribe',
@@ -292,12 +311,12 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
                   });
 
                   // Play notification sound if message from agent/bot
-                  if (incomingMsg.direction === 'outbound' && soundEnabled) {
+                  if (incomingMsg.direction === 'outbound' && soundEnabledRef.current) {
                     playNotificationSound();
                   }
 
                   // Increment unread count if widget is minimized
-                  if (!isOpen) {
+                  if (!isOpenRef.current) {
                     setUnreadCount((c) => c + 1);
                   }
                 }
@@ -334,9 +353,7 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
           }
         };
 
-        ws.onclose = () => {
-          reconnectTimeout = setTimeout(connectWebSocket, 3000);
-        };
+        ws.onclose = scheduleReconnect;
 
         ws.onerror = () => {
           try {
@@ -344,13 +361,16 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
           } catch {}
         };
       } catch (err) {
-        reconnectTimeout = setTimeout(connectWebSocket, 5000);
+        // The chat session has ended or expired: a new ticket would be refused too.
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) return;
+        scheduleReconnect();
       }
     };
 
     connectWebSocket();
 
     return () => {
+      isCancelled = true;
       if (wsRef.current) {
         try {
           wsRef.current.close();
@@ -358,7 +378,7 @@ export const WebchatWidget: React.FC<WebchatWidgetProps> = ({
       }
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
     };
-  }, [token, session, isOpen, soundEnabled, mode]);
+  }, [token, session, mode]);
 
   // Tell the server the agent's messages arrived ("delivered") and are on screen ("read") so the agent's Inbox can
   // show double ticks. The local statuses are updated on success, which ends the effect; a failure is ignored.

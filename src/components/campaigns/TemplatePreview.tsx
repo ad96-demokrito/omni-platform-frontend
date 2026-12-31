@@ -10,6 +10,7 @@ export const TemplatePreview: React.FC<{ draft: TemplateDraft }> = ({ draft }) =
     () =>
       resolveTemplateMessage({
         templateName: draft.template.name,
+        templateLanguage: draft.template.language,
         templateParams: draft.params,
         headerType: getFillableHeader(draft.template) ?? undefined,
         headerValue: draft.media.headerValue || '',

@@ -6,25 +6,29 @@ import {
   previewCardFromSent,
 } from './carousel-template';
 
-// In-memory cache for runtime-discovered templates per tenant channel
-const dynamicTemplateRegistry = new Map<string, WhatsAppTemplate>();
+// Templates seen per channel, so message bubbles can show a template's full text. Two channels can use the same
+// template name for different content, and one name exists once per language.
+const templatesByChannel = new Map<string, WhatsAppTemplate[]>();
 
-export function registerDynamicTemplates(templates: WhatsAppTemplate[]) {
-  if (!Array.isArray(templates)) return;
-  templates.forEach((t) => {
-    if (t?.name) {
-      dynamicTemplateRegistry.set(t.name.toLowerCase(), t);
-    }
-  });
+/** Replaces what is known about one channel's templates. */
+export function registerChannelTemplates(channelId: string, templates: WhatsAppTemplate[]): void {
+  templatesByChannel.set(channelId, templates);
 }
 
-export function findTemplateByName(name?: string): WhatsAppTemplate | undefined {
+/** Without a language (messages sent before it was stored) the first template with that name is used. */
+export function findTemplate(
+  templates: WhatsAppTemplate[],
+  name: string | undefined,
+  language?: string,
+): WhatsAppTemplate | undefined {
   if (!name) return undefined;
-  return dynamicTemplateRegistry.get(name.toLowerCase());
-}
-
-export function clearTemplateRegistry() {
-  dynamicTemplateRegistry.clear();
+  const wantedName = name.toLowerCase();
+  const wantedLanguage = language?.toLowerCase();
+  return templates.find(
+    (t) =>
+      t.name.toLowerCase() === wantedName &&
+      (!wantedLanguage || (t.language || 'en').toLowerCase() === wantedLanguage),
+  );
 }
 
 export interface ParsedTemplateDetails {
@@ -58,7 +62,10 @@ export function resolveTemplateMessage(options: {
   mediaUrl?: string;
   content?: Record<string, any>;
   rawText?: string;
+  templateLanguage?: string;
+  /** Templates to look in; without them, the ones registered for `channelId` are used. */
   knownTemplates?: WhatsAppTemplate[];
+  channelId?: string;
   /** Per-send card data (media, body values); falls back to `content.carouselCards`. */
   carouselCards?: CarouselSendCard[];
 }): ParsedTemplateDetails {
@@ -87,12 +94,11 @@ export function resolveTemplateMessage(options: {
     }
   }
 
-  // Register any caller-provided templates
-  if (knownTemplates && knownTemplates.length > 0) {
-    registerDynamicTemplates(knownTemplates);
-  }
-
-  const template = findTemplateByName(templateName);
+  const template = findTemplate(
+    knownTemplates ?? templatesByChannel.get(options.channelId ?? '') ?? [],
+    templateName,
+    options.templateLanguage ?? content?.templateLanguage,
+  );
 
   let headerType: 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | undefined =
     explicitHeaderType || content?.headerType;

@@ -76,7 +76,9 @@ import { useAuth } from '../context/AuthContext';
 import { Input } from '../components/common/Input';
 import { formatDateTime, formatRelativeTime, cn } from '../lib/utils';
 import { WhatsAppTemplateCard } from '../components/chat/WhatsAppTemplateCard';
-import { registerDynamicTemplates } from '../utils/whatsapp-templates';
+import { registerChannelTemplates } from '../utils/whatsapp-templates';
+import { getFillableHeader, templateKey } from '../utils/template-message';
+import { isTemplateSendable } from '../lib/whatsapp-health';
 import { MEDIA_ACCEPT, validateMediaFile } from '../utils/media-limits';
 import { channelLabel } from '../utils/channel-label';
 import { TemplateMediaUploader, TemplateMediaValue } from '../components/common/TemplateMediaUploader';
@@ -247,6 +249,8 @@ export const InboxPage: React.FC = () => {
     setIsMobileDrawerOpen(false);
   };
 
+  const selectedHeaderType = selectedTemplate ? getFillableHeader(selectedTemplate) : null;
+
   const getMediaUrl = (msg: Message): string | null => {
     const isUsableUrl = (url?: string): url is string =>
       !!url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/api/'));
@@ -254,12 +258,6 @@ export const InboxPage: React.FC = () => {
     // The server links every stored file with a signed URL, so no login token has to ride in the URL.
     if (isUsableUrl(msg.mediaUrl)) return msg.mediaUrl;
 
-    // Fallback for payloads without a signed link: authorise the stream with the login token.
-    const key = msg.mediaStorageKey || msg.content?.mediaStorageKey;
-    if (key) {
-      const token = localStorage.getItem('auth_token') || '';
-      return `/api/media/file?key=${encodeURIComponent(key)}&token=${encodeURIComponent(token)}`;
-    }
     if (isUsableUrl(msg.content?.mediaUrl)) return msg.content.mediaUrl;
     return null;
   };
@@ -684,7 +682,7 @@ export const InboxPage: React.FC = () => {
     channelsApi
       .getTemplates(activeChannelId)
       .then((templates) => {
-        registerDynamicTemplates(templates);
+        registerChannelTemplates(activeChannelId, templates);
         // Changing state re-renders the template bubbles, which read the registry.
         if (!cancelled) setLoadedTemplatesChannelId(activeChannelId);
       })
@@ -851,16 +849,10 @@ export const InboxPage: React.FC = () => {
     try {
       if (channelId) {
         const templates = await channelsApi.getTemplates(channelId);
-        const approved = templates.filter((t) => !t.status || t.status.toUpperCase() === 'APPROVED');
-        const listToShow = approved.length > 0 ? approved : templates;
-        if (listToShow && listToShow.length > 0) {
-          setChannelTemplates(listToShow);
-          registerDynamicTemplates(listToShow);
-          handleSelectTemplate(listToShow[0]);
-        } else {
-          setChannelTemplates([]);
-          setSelectedTemplate(null);
-        }
+        registerChannelTemplates(channelId, templates);
+        const sendable = templates.filter(isTemplateSendable);
+        setChannelTemplates(sendable);
+        if (sendable.length > 0) handleSelectTemplate(sendable[0]);
       } else {
         setChannelTemplates([]);
         setSelectedTemplate(null);
@@ -877,10 +869,6 @@ export const InboxPage: React.FC = () => {
   const handleSelectTemplate = (tpl: WhatsAppTemplate) => {
     setSelectedTemplate(tpl);
     const newParams: Record<string, string> = {};
-
-    const headerComp = tpl.components?.find((c) => c.type === 'HEADER');
-    const defaultHeaderValue =
-      headerComp?.format === 'TEXT' && headerComp?.text ? headerComp.text : '';
 
     tpl.components?.forEach((comp) => {
       if (comp.type === 'BODY' && comp.text) {
@@ -899,29 +887,24 @@ export const InboxPage: React.FC = () => {
     });
 
     setTemplateParams(newParams);
-    setTemplateMedia({
-      headerValue: defaultHeaderValue,
-      mediaStorageKey: undefined,
-      filename: undefined,
-    });
+    setTemplateMedia({});
     setCarouselCards(getCarouselComponent(tpl) ? buildInitialSendCards(tpl) : []);
   };
 
   const handleSendTemplate = async () => {
     if (!selectedConvId || !selectedTemplate) return;
 
-    const headerComp = selectedTemplate.components?.find((c) => c.type === 'HEADER');
-    const headerType = headerComp?.format as any;
+    const headerType = getFillableHeader(selectedTemplate);
     const finalHeaderValue = templateMedia.headerValue?.trim() || undefined;
 
-    if (headerType && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(headerType)) {
-      if (!finalHeaderValue && !templateMedia.mediaStorageKey) {
-        showToast(
-          `Please upload a ${headerType.toLowerCase()} file or provide a media URL for this template.`,
-          'error'
-        );
-        return;
-      }
+    if (headerType && !finalHeaderValue && !templateMedia.mediaStorageKey) {
+      showToast(
+        headerType === 'TEXT'
+          ? 'Enter a value for the template header.'
+          : `Please upload a ${headerType.toLowerCase()} file or provide a media URL for this template.`,
+        'error'
+      );
+      return;
     }
 
     const isCarouselTemplate = !!getCarouselComponent(selectedTemplate);
@@ -940,7 +923,7 @@ export const InboxPage: React.FC = () => {
         templateName: selectedTemplate.name,
         templateLanguage: selectedTemplate.language || 'en',
         templateParams,
-        headerType: headerType && ['TEXT', 'IMAGE', 'DOCUMENT', 'VIDEO'].includes(headerType) ? headerType : undefined,
+        headerType: headerType ?? undefined,
         headerValue: finalHeaderValue,
         mediaStorageKey: templateMedia.mediaStorageKey,
         filename: templateMedia.filename,
@@ -2067,7 +2050,7 @@ export const InboxPage: React.FC = () => {
                         <div className={cn('flex flex-col max-w-[420px]', isOutbound ? 'items-end' : 'items-start')}>
                           <WhatsAppTemplateCard
                             message={msg}
-                            knownTemplates={channelTemplates}
+                            channelId={activeChannelId}
                             isOutbound={isOutbound}
                             onQuickReplyClick={(replyText) => {
                               setMessageText(replyText);
@@ -2650,15 +2633,15 @@ export const InboxPage: React.FC = () => {
                   Choose Template
                 </label>
                 <select
-                  value={selectedTemplate?.name || ''}
+                  value={selectedTemplate ? templateKey(selectedTemplate) : ''}
                   onChange={(e) => {
-                    const tpl = channelTemplates.find((t) => t.name === e.target.value);
+                    const tpl = channelTemplates.find((t) => templateKey(t) === e.target.value);
                     if (tpl) handleSelectTemplate(tpl);
                   }}
                   className="w-full text-xs rounded-xl border border-gray-200 px-3.5 py-2.5 bg-white font-medium focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:outline-none"
                 >
                   {channelTemplates.map((t) => (
-                    <option key={t.id || t.name} value={t.name}>
+                    <option key={templateKey(t)} value={templateKey(t)}>
                       {t.name} ({t.language}) {t.category ? `• ${t.category}` : ''}
                     </option>
                   ))}
@@ -2669,23 +2652,19 @@ export const InboxPage: React.FC = () => {
               {selectedTemplate && (
                 <div className="space-y-3">
                   {/* Header parameter or media uploader */}
-                  {selectedTemplate.components?.some(
-                    (c) => c.type === 'HEADER' && ['TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'].includes(c.format || '')
-                  ) && (
+                  {selectedHeaderType && (
                     <TemplateMediaUploader
-                      headerType={
-                        (selectedTemplate.components?.find((c) => c.type === 'HEADER')?.format as any) || 'IMAGE'
-                      }
+                      headerType={selectedHeaderType}
                       value={templateMedia}
                       onChange={setTemplateMedia}
                       allowVariables={false}
                       label={
-                        selectedTemplate.components?.find((c) => c.type === 'HEADER')?.format === 'TEXT'
+                        selectedHeaderType === 'TEXT'
                           ? 'Header Text / Variable {{1}}'
-                          : `Template Header ${(selectedTemplate.components?.find((c) => c.type === 'HEADER')?.format || '').toLowerCase()}`
+                          : `Template Header ${selectedHeaderType.toLowerCase()}`
                       }
                       description={
-                        selectedTemplate.components?.find((c) => c.type === 'HEADER')?.format === 'TEXT'
+                        selectedHeaderType === 'TEXT'
                           ? 'Enter the text value for the header.'
                           : 'Upload an image, video, or document to send with this template.'
                       }
@@ -2739,6 +2718,7 @@ export const InboxPage: React.FC = () => {
                           direction: 'outbound',
                           content: {
                             templateName: selectedTemplate.name,
+                            templateLanguage: selectedTemplate.language,
                             templateParams,
                             headerType: selectedTemplate.components?.find((c) => c.type === 'HEADER')?.format as any,
                             headerValue: templateMedia.headerValue?.trim() || undefined,
@@ -2749,7 +2729,7 @@ export const InboxPage: React.FC = () => {
                             carouselCards: carouselCards.length > 0 ? carouselCards : undefined,
                           },
                         }}
-                        knownTemplates={channelTemplates}
+                        knownTemplates={[selectedTemplate]}
                         isOutbound={true}
                       />
                     </div>
