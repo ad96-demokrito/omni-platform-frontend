@@ -1709,7 +1709,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     <p className="font-bold text-gray-900">When the status changes by itself</p>
                     <ul className="list-disc list-inside space-y-1 text-[11px] text-gray-600">
                       <li>A customer who writes to you first is marked <strong>Opted in</strong>, unless a status already exists.</li>
-                      <li>A message that is exactly <code>STOP</code>, <code>STOP ALL</code>, <code>UNSUBSCRIBE</code>, <code>OPT OUT</code>, <code>OPTOUT</code> or <code>CANCEL SUBSCRIPTION</code> marks the contact <strong>Opted out</strong>.</li>
+                      <li>A message that is exactly <code>STOP</code>, <code>STOP ALL</code>, <code>UNSUBSCRIBE</code>, <code>OPT OUT</code>, <code>OPTOUT</code>, <code>STOP PROMOTIONS</code> or <code>CANCEL SUBSCRIPTION</code> marks the contact <strong>Opted out</strong>. Tapping a button with one of these labels counts too.</li>
+                      <li>Opting out also ends the contact's running flow, and the <code>STOP</code> message itself starts no flow. If they write again later, your bot can still answer them.</li>
                       <li>A message that is exactly <code>START</code>, <code>UNSTOP</code>, <code>SUBSCRIBE</code>, <code>OPT IN</code>, <code>OPTIN</code> or <code>RESUME</code> marks the contact <strong>Opted in</strong> again.</li>
                       <li>Capital letters, and a full stop or exclamation mark at the end, do not matter. A longer sentence that contains the word does not count.</li>
                     </ul>

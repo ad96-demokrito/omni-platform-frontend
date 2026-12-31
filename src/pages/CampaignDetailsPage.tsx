@@ -180,11 +180,12 @@ export const CampaignDetailsPage: React.FC = () => {
           : `Campaign sent successfully! (${res.sent} sent, ${res.failed} failed)`,
         'success'
       );
-      await loadData(false);
-      await loadRecipients();
     } catch (err: any) {
       showToast(err?.message || 'Failed to send campaign', 'error');
     } finally {
+      // After an error too: the campaign may have started anyway (a timeout, or a colleague sent it first).
+      await loadData(false);
+      await loadRecipients();
       setIsSending(false);
     }
   };

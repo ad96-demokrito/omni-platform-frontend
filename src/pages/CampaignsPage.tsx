@@ -75,11 +75,12 @@ export const CampaignsPage: React.FC = () => {
           : `Campaign sent successfully! (${res.sent} sent, ${res.failed} failed)`,
         'success'
       );
-      loadCampaigns();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to send campaign', 'error');
     } finally {
       setSendingId(null);
+      // After an error too: the campaign may have started anyway (a timeout, or a colleague sent it first).
+      loadCampaigns();
     }
   };
 
