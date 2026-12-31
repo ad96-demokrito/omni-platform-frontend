@@ -47,6 +47,8 @@ import {
   teamsApi,
 } from '../api';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { useRefreshWhenOffline } from '../hooks/useRefreshWhenOffline';
+import { useDealMoney } from '../hooks/useDealMoney';
 import type {
   Conversation,
   ConversationListParams,
@@ -210,7 +212,8 @@ export const InboxPage: React.FC = () => {
   // Modals
   const [isDealModalOpen, setIsDealModalOpen] = useState(false);
   const [newDealTitle, setNewDealTitle] = useState('');
-  const [newDealValue, setNewDealValue] = useState('10000'); // in cents ($100)
+  const [newDealValue, setNewDealValue] = useState('10000'); // smallest currency unit
+  const { formatDealValue, dealValueField } = useDealMoney();
   const [newDealStage, setNewDealStage] = useState('Lead');
   const [isResumingBot, setIsResumingBot] = useState(false);
 
@@ -299,7 +302,7 @@ export const InboxPage: React.FC = () => {
     try {
       setConversations(await conversationsApi.list(listParamsRef.current));
     } catch {
-      // Non-fatal: the 15-second poll retries
+      // Non-fatal: the next live event, or the poll while disconnected, retries
     }
   }, []);
 
@@ -379,12 +382,17 @@ export const InboxPage: React.FC = () => {
       setIsLoadingMessages(true);
       try {
         const msgs = await conversationsApi.getMessages(selectedConvId);
+        if (cancelled) return;
         setMessages(msgs);
         // The chat must not wait for the contact/deals/orders requests below (three more round trips)
         setIsLoadingMessages(false);
 
         // Load contact details, deals & orders
-        const currentConv = conversations.find((c) => c.id === selectedConvId);
+        // The list is still empty when the page was opened with a link to this chat
+        const currentConv =
+          conversationsRef.current.find((c) => c.id === selectedConvId) ??
+          (await conversationsApi.get(selectedConvId));
+        if (cancelled) return;
         if (currentConv?.contactId) {
           // Look the contact up by its number: the plain list only holds the newest 100 contacts,
           // so an older contact (or a new one on a busy account) would never be found.
@@ -396,8 +404,8 @@ export const InboxPage: React.FC = () => {
           const currentContact = contactList.find((c) => c.id === currentConv.contactId);
           if (currentContact && !cancelled) setContact(currentContact);
 
-          const allDeals = await dealsApi.list();
-          if (!cancelled) setDeals(allDeals.filter((d) => d.contactId === currentConv.contactId));
+          const contactDeals = await dealsApi.list({ contactId: currentConv.contactId });
+          if (!cancelled) setDeals(contactDeals);
 
           try {
             const ordersRes = await ordersApi.list({ contactId: currentConv.contactId });
@@ -563,7 +571,7 @@ export const InboxPage: React.FC = () => {
           return [updated, ...prev.filter((c) => c.id !== convId)];
         } else {
           // New conversation arrived from a customer — reload conversation list
-          loadConversations();
+          refreshConversations();
           return prev;
         }
       });
@@ -630,29 +638,21 @@ export const InboxPage: React.FC = () => {
     };
   }, [selectedConvId, onRealtimeEvent, refreshConversations]);
 
-  // Periodic background polling fallback for live incoming messages (15s resilient heartbeat)
-  useEffect(() => {
-    const pollInterval = setInterval(async () => {
+  const refreshInbox = useCallback(
+    async (isCurrent: () => boolean) => {
+      await refreshConversations();
+      if (!selectedConvId || isSendingRef.current) return;
       try {
-        const convList = await conversationsApi.list(listParams);
-        setConversations(convList);
-      } catch {}
-
-      if (selectedConvId && !isSendingRef.current) {
-        try {
-          const msgs = await conversationsApi.getMessages(selectedConvId);
-          setMessages((prev) => {
-            if (msgs.length !== prev.length || JSON.stringify(msgs) !== JSON.stringify(prev)) {
-              return msgs;
-            }
-            return prev;
-          });
-        } catch {}
+        const msgs = await conversationsApi.getMessages(selectedConvId);
+        if (!isCurrent()) return;
+        setMessages((prev) => (JSON.stringify(msgs) === JSON.stringify(prev) ? prev : msgs));
+      } catch {
+        // Non-fatal: the next poll retries
       }
-    }, 15000);
-
-    return () => clearInterval(pollInterval);
-  }, [selectedConvId, listParams]);
+    },
+    [selectedConvId, refreshConversations]
+  );
+  useRefreshWhenOffline(isConnected, refreshInbox);
 
   // Helper to format countdown seconds into HH:MM:SS
   const formatCountdown = (secs: number | null) => {
@@ -1213,7 +1213,7 @@ export const InboxPage: React.FC = () => {
                         </Badge>
                       </div>
                       <p className="text-xs font-semibold text-primary-700">
-                        ${((Number(deal.value) || 0) / 100).toLocaleString('en-US')}
+                        {formatDealValue(deal.value)}
                       </p>
                     </div>
                   ))
@@ -2774,12 +2774,10 @@ export const InboxPage: React.FC = () => {
           />
 
           <Input
-            label="Deal Value (in Cents)"
+            {...dealValueField}
             type="number"
-            placeholder="10000 = $100.00"
             value={newDealValue}
             onChange={(e) => setNewDealValue(e.target.value)}
-            helperText="Stored in cents. 10000 = $100.00"
             required
           />
 

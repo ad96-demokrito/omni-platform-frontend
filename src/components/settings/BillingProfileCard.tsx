@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, Receipt } from 'lucide-react';
 import { billingApi } from '../../api';
+import { useAuth } from '../../context/AuthContext';
 import type { BillingProfile } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import { Card, CardHeader, CardTitle, CardDescription } from '../common/Card';
@@ -19,6 +20,7 @@ interface BillingProfileCardProps {
 
 /** Billing country (decides the currency), tax ID and invoice name for the workspace. */
 export const BillingProfileCard: React.FC<BillingProfileCardProps> = ({ onSaved }) => {
+  const { refreshProfile } = useAuth();
   const { showToast } = useToast();
   const [profile, setProfile] = useState<BillingProfile | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -99,6 +101,7 @@ export const BillingProfileCard: React.FC<BillingProfileCardProps> = ({ onSaved 
         ...(isIndia && !taxId.trim() ? { stateCode: effectiveState } : {}),
       });
       apply(saved);
+      void refreshProfile(); // the country can change the currency shown across the app
       showToast('Billing details saved', 'success');
       onSaved?.();
     } catch (err) {

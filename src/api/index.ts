@@ -38,9 +38,6 @@ import type {
   CampaignSendResult,
   SearchResults,
   DeepLinkResponse,
-  SystemStatus,
-  SystemLogsResponse,
-  SystemErrorsResponse,
   Product,
   Order,
   OrderStats,
@@ -328,7 +325,7 @@ export const flowsApi = {
 
 // ==================== DEALS API ====================
 export const dealsApi = {
-  list: (stage?: string) => apiClient.get<Deal[]>('/deals', stage ? { stage } : undefined),
+  list: (filter?: { stage?: string; contactId?: string }) => apiClient.get<Deal[]>('/deals', filter),
 
   getPipelineSummary: () => apiClient.get<PipelineSummary[]>('/deals/pipeline-summary'),
 
@@ -416,22 +413,6 @@ export const mediaApi = {
     return apiClient.post<UploadMediaResult>('/media/upload', formData);
   },
   getDownloadUrl: (key: string) => apiClient.get<{ downloadUrl: string }>(`/media/download-url`, { key }),
-};
-
-// ==================== SYSTEM & LOGS API ====================
-export const systemApi = {
-  getStatus: () => apiClient.get<SystemStatus>('/system/status'),
-
-  getLogs: (params?: { level?: string; module?: string; search?: string; limit?: number }) =>
-    apiClient.get<SystemLogsResponse>('/system/logs', params),
-
-  getErrors: (params?: { search?: string; limit?: number }) =>
-    apiClient.get<SystemErrorsResponse>('/system/errors', params),
-
-  clearLogs: () => apiClient.post<{ success: boolean; message: string }>('/system/logs/clear'),
-
-  downloadLog: (type: 'app' | 'error') =>
-    apiClient.get<Blob>('/system/logs/download', { type }, { responseType: 'blob' }),
 };
 
 // ==================== COMMERCE & PRODUCTS API ====================

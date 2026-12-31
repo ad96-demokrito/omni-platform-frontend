@@ -29,6 +29,7 @@ import {
 import { contactsApi, dealsApi, channelsApi, conversationsApi } from '../api';
 import type { Contact, Deal, Channel, SpreadsheetPreview, ColumnMapping } from '../types';
 import { useToast } from '../context/ToastContext';
+import { useDealMoney } from '../hooks/useDealMoney';
 import { useAuth } from '../context/AuthContext';
 import { downloadBlob } from '../utils/download';
 import { channelDisplayLabel, pickDefaultChannel } from '../utils/channel-label';
@@ -140,6 +141,7 @@ export const ContactsPage: React.FC = () => {
   const openContactIdRef = useRef<string | null>(null);
   const [editDetailTagInput, setEditDetailTagInput] = useState('');
 
+  const { formatDealValue } = useDealMoney();
   const { showToast } = useToast();
   const { confirm } = useDialog();
   const { user } = useAuth();
@@ -421,6 +423,7 @@ export const ContactsPage: React.FC = () => {
   const handleSelectContact = async (contact: Contact) => {
     setSelectedContact(contact);
     setContactConversationId(null);
+    setContactDeals([]);
     openContactIdRef.current = contact.id;
     // Newest chat first (the server sorts by last message). A failure just hides the button: it is a shortcut.
     conversationsApi
@@ -432,8 +435,8 @@ export const ContactsPage: React.FC = () => {
         if (openContactIdRef.current === contact.id) setContactConversationId(null);
       });
     try {
-      const allDeals = await dealsApi.list();
-      setContactDeals(allDeals.filter((d) => d.contactId === contact.id));
+      const deals = await dealsApi.list({ contactId: contact.id });
+      if (openContactIdRef.current === contact.id) setContactDeals(deals);
     } catch (err) {
       showToast('Failed to load contact deals', 'error');
     }
@@ -1765,7 +1768,7 @@ export const ContactsPage: React.FC = () => {
                         </Badge>
                       </div>
                       <p className="text-xs font-semibold text-primary-700">
-                        ${((Number(deal.value) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        {formatDealValue(deal.value)}
                       </p>
                     </div>
                   ))}

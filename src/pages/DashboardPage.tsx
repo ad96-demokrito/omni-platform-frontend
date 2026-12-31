@@ -14,11 +14,12 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { channelsApi, conversationsApi, contactsApi, dealsApi, campaignsApi, whatsappOnboardingApi } from '../api';
-import type { Channel, Conversation, Contact, PipelineSummary, Campaign, OnboardingCapacity } from '../types';
+import type { Channel, Conversation, PipelineSummary, Campaign, OnboardingCapacity } from '../types';
 import { Card, CardHeader, CardTitle } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Tabs';
+import { useDealMoney } from '../hooks/useDealMoney';
 import { formatRelativeTime } from '../lib/utils';
 
 const CAMPAIGN_TEXT_PREVIEW_LENGTH = 50;
@@ -53,7 +54,9 @@ function describeCampaign(campaign: Campaign): string {
 export const DashboardPage: React.FC = () => {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const { formatDealValue } = useDealMoney();
+  /** null when it could not be loaded, which is not the same as no contacts. */
+  const [contactCount, setContactCount] = useState<number | null>(null);
   const [pipeline, setPipeline] = useState<PipelineSummary[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [capacity, setCapacity] = useState<OnboardingCapacity | null>(null);
@@ -66,7 +69,7 @@ export const DashboardPage: React.FC = () => {
         const [ch, conv, cont, pipe, camp, cap] = await Promise.allSettled([
           channelsApi.list(),
           conversationsApi.list(),
-          contactsApi.list(10, 0),
+          contactsApi.getCount(),
           dealsApi.getPipelineSummary(),
           campaignsApi.list(),
           whatsappOnboardingApi.getCapacity(),
@@ -74,7 +77,7 @@ export const DashboardPage: React.FC = () => {
 
         if (ch.status === 'fulfilled') setChannels(ch.value);
         if (conv.status === 'fulfilled') setConversations(conv.value);
-        if (cont.status === 'fulfilled') setContacts(cont.value);
+        if (cont.status === 'fulfilled') setContactCount(cont.value.count);
         if (pipe.status === 'fulfilled') setPipeline(pipe.value);
         if (camp.status === 'fulfilled') setCampaigns(camp.value);
         if (cap.status === 'fulfilled') setCapacity(cap.value);
@@ -165,7 +168,7 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-start justify-between">
             <div>
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Contacts</p>
-              <h3 className="text-2xl font-bold text-gray-900 mt-2">{contacts.length}</h3>
+              <h3 className="text-2xl font-bold text-gray-900 mt-2">{contactCount === null ? '—' : contactCount.toLocaleString()}</h3>
               <p className="text-xs text-purple-600 font-medium mt-1">Audience Directory</p>
             </div>
             <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center">
@@ -180,7 +183,7 @@ export const DashboardPage: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Deals Pipeline</p>
               <h3 className="text-2xl font-bold text-gray-900 mt-2">
-                ${(totalPipelineValue / 100).toLocaleString('en-US', { minimumFractionDigits: 0 })}
+                {formatDealValue(totalPipelineValue)}
               </h3>
               <p className="text-xs text-amber-600 font-medium mt-1">Across all CRM stages</p>
             </div>
@@ -317,7 +320,7 @@ export const DashboardPage: React.FC = () => {
                         {stage.stage} ({stage.count} deals)
                       </span>
                       <span className="font-bold text-gray-900">
-                        ${((Number(stage.totalValue) || 0) / 100).toLocaleString('en-US')}
+                        {formatDealValue(stage.totalValue)}
                       </span>
                     </div>
                     <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">

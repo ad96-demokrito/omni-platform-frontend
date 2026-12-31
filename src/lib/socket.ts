@@ -15,6 +15,8 @@ export class RealtimeClient {
   private reconnectTimeout: any = null;
   private pingInterval: any = null;
   private isExplicitlyClosed = false;
+  /** True from a ping until anything arrives; still true at the next ping means the connection is dead. */
+  private isAwaitingReply = false;
   private isRequestingTicket = false;
   /** Raised by every connect and disconnect, so a ticket that arrives late is ignored. */
   private connectAttempt = 0;
@@ -119,6 +121,7 @@ export class RealtimeClient {
 
       ws.onmessage = (event) => {
         if (this.socket !== ws) return;
+        this.isAwaitingReply = false;
         try {
           const payload = JSON.parse(event.data);
           if (payload.type === 'event' && payload.event) {
@@ -253,9 +256,25 @@ export class RealtimeClient {
 
   private startHeartbeat(): void {
     this.stopHeartbeat();
+    this.isAwaitingReply = false;
     this.pingInterval = setInterval(() => {
+      if (this.isAwaitingReply) {
+        this.replaceDeadSocket();
+        return;
+      }
+      this.isAwaitingReply = true;
       this.send({ type: 'ping', timestamp: new Date().toISOString() });
     }, 25000);
+  }
+
+  /** After sleep or a network change the browser can report a dead socket as open for minutes. */
+  private replaceDeadSocket(): void {
+    const deadSocket = this.socket;
+    this.socket = null; // its late close event is ignored
+    this.stopHeartbeat();
+    deadSocket?.close();
+    this.setStatus('disconnected');
+    this.scheduleReconnect();
   }
 
   private stopHeartbeat(): void {

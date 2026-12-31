@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   TrendingUp,
   Plus,
-  DollarSign,
+  Banknote,
   User,
   Calendar,
   ChevronRight,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { dealsApi, contactsApi } from '../api';
 import type { Deal, PipelineSummary, Contact } from '../types';
+import { useDealMoney } from '../hooks/useDealMoney';
 import { useToast } from '../context/ToastContext';
 import { useDialog } from '../context/DialogContext';
 import { Card } from '../components/common/Card';
@@ -60,6 +61,7 @@ export const DealsPage: React.FC = () => {
   const [editDealValue, setEditDealValue] = useState('');
   const [editDealStage, setEditDealStage] = useState<Stage>('Lead');
 
+  const { formatDealValue, dealValueField } = useDealMoney();
   const { showToast } = useToast();
   const { confirm } = useDialog();
 
@@ -217,11 +219,11 @@ export const DealsPage: React.FC = () => {
         <Card className="p-4 bg-gradient-to-br from-primary-500 to-primary-600 text-white border-0 shadow-lg">
           <div className="flex items-center justify-between mb-3">
             <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
-              <DollarSign className="w-5 h-5 text-white" />
+              <Banknote className="w-5 h-5 text-white" />
             </div>
             <TrendingUp className="w-5 h-5 text-white/70" />
           </div>
-          <p className="text-2xl font-bold">${(totalPipelineValue / 100).toLocaleString('en-US')}</p>
+          <p className="text-2xl font-bold">{formatDealValue(totalPipelineValue)}</p>
           <p className="text-xs text-primary-100 mt-0.5">Total Pipeline Value</p>
         </Card>
 
@@ -250,11 +252,11 @@ export const DealsPage: React.FC = () => {
         <Card className="p-4">
           <div className="flex items-center justify-between mb-3">
             <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center">
-              <DollarSign className="w-5 h-5" />
+              <Banknote className="w-5 h-5" />
             </div>
           </div>
           <p className="text-2xl font-bold text-gray-900">
-            ${((pipelineSummary.find((s) => s.stage === 'Won')?.totalValue || 0) / 100).toLocaleString('en-US')}
+            {formatDealValue(pipelineSummary.find((s) => s.stage === 'Won')?.totalValue)}
           </p>
           <p className="text-xs text-gray-500 mt-0.5">Won Value</p>
         </Card>
@@ -298,7 +300,7 @@ export const DealsPage: React.FC = () => {
                       </Badge>
                     </div>
                     <p className="text-xs font-semibold text-gray-700">
-                      ${(stageValue / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      {formatDealValue(stageValue)}
                     </p>
                   </div>
 
@@ -339,11 +341,9 @@ export const DealsPage: React.FC = () => {
 
                             {/* Deal Value */}
                             <div className="flex items-center gap-1.5">
-                              <DollarSign className="w-4 h-4 text-emerald-600" />
+                              <Banknote className="w-4 h-4 text-emerald-600" />
                               <span className="text-sm font-bold text-emerald-700">
-                                ${((Number(deal.value) || 0) / 100).toLocaleString('en-US', {
-                                  minimumFractionDigits: 2,
-                                })}
+                                {formatDealValue(deal.value)}
                               </span>
                             </div>
 
@@ -406,12 +406,10 @@ export const DealsPage: React.FC = () => {
           />
 
           <Input
-            label="Deal Value (in Cents)"
+            {...dealValueField}
             type="number"
-            placeholder="10000 = $100.00"
             value={newDealValue}
             onChange={(e) => setNewDealValue(e.target.value)}
-            helperText="Stored in cents. 10000 = $100.00"
             required
           />
 
@@ -478,12 +476,10 @@ export const DealsPage: React.FC = () => {
             />
 
             <Input
-              label="Deal Value (in Cents)"
+              {...dealValueField}
               type="number"
-              placeholder="10000 = $100.00"
               value={editDealValue}
               onChange={(e) => setEditDealValue(e.target.value)}
-              helperText="Stored in cents. 10000 = $100.00"
               required
             />
 

@@ -1931,7 +1931,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     Orders &amp; Payment Tracking
                   </h4>
                   <p className="text-gray-600 leading-relaxed text-[11px]">
-                    Generate customer orders, track fulfillment states (<em>Pending</em>, <em>Paid</em>, <em>Shipped</em>, <em>Delivered</em>), and automatically trigger WhatsApp delivery updates via Flow Builder.
+                    Generate customer orders, track fulfillment states (<em>Pending</em>, <em>Paid</em>, <em>Processing</em>, <em>Shipped</em>, <em>Completed</em>, <em>Cancelled</em>, <em>Refunded</em>) and change them yourself on the Orders page; a successful online payment marks the order <em>Paid</em>. Customers are not messaged when a status changes: send updates from the Inbox.
                   </p>
                 </div>
               </div>

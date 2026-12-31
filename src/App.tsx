@@ -1,38 +1,42 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { DialogProvider } from './context/DialogContext';
 import { AppLayout } from './components/layout/AppLayout';
-import { LoginPage } from './pages/LoginPage';
-import { SignupPage } from './pages/SignupPage';
-import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { InboxPage } from './pages/InboxPage';
-import { ChannelsPage } from './pages/ChannelsPage';
-import { FlowsPage } from './pages/FlowsPage';
-import { FlowEditorPage } from './pages/FlowEditorPage';
-import { ContactsPage } from './pages/ContactsPage';
-import { CampaignsPage } from './pages/CampaignsPage';
-import { CampaignDetailsPage } from './pages/CampaignDetailsPage';
-import { NewCampaignPage } from './pages/NewCampaignPage';
-import { DealsPage } from './pages/DealsPage';
-import { ProductsPage } from './pages/ProductsPage';
-import { OrdersPage } from './pages/OrdersPage';
-import { SearchPage } from './pages/SearchPage';
-import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { SupportTicketsPage } from './pages/SupportTicketsPage';
-import { DocumentationPage } from './pages/DocumentationPage';
-import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
-import { TermsPage } from './pages/TermsPage';
-import { DataDeletionPage } from './pages/DataDeletionPage';
-import { LandingPage } from './pages/LandingPage';
-import { WebchatStandalonePage } from './pages/WebchatStandalonePage';
+import { PageLoader } from './components/common/PageLoader';
 import { Spinner } from './components/common/Tabs';
+import { lazyPage } from './lib/lazy-page';
+
+// Each page's code is downloaded when it is first opened.
+const LoginPage = lazyPage(() => import('./pages/LoginPage'), 'LoginPage');
+const SignupPage = lazyPage(() => import('./pages/SignupPage'), 'SignupPage');
+const ForgotPasswordPage = lazyPage(() => import('./pages/ForgotPasswordPage'), 'ForgotPasswordPage');
+const ResetPasswordPage = lazyPage(() => import('./pages/ResetPasswordPage'), 'ResetPasswordPage');
+const DashboardPage = lazyPage(() => import('./pages/DashboardPage'), 'DashboardPage');
+const InboxPage = lazyPage(() => import('./pages/InboxPage'), 'InboxPage');
+const ChannelsPage = lazyPage(() => import('./pages/ChannelsPage'), 'ChannelsPage');
+const FlowsPage = lazyPage(() => import('./pages/FlowsPage'), 'FlowsPage');
+const FlowEditorPage = lazyPage(() => import('./pages/FlowEditorPage'), 'FlowEditorPage');
+const ContactsPage = lazyPage(() => import('./pages/ContactsPage'), 'ContactsPage');
+const CampaignsPage = lazyPage(() => import('./pages/CampaignsPage'), 'CampaignsPage');
+const CampaignDetailsPage = lazyPage(() => import('./pages/CampaignDetailsPage'), 'CampaignDetailsPage');
+const NewCampaignPage = lazyPage(() => import('./pages/NewCampaignPage'), 'NewCampaignPage');
+const DealsPage = lazyPage(() => import('./pages/DealsPage'), 'DealsPage');
+const ProductsPage = lazyPage(() => import('./pages/ProductsPage'), 'ProductsPage');
+const OrdersPage = lazyPage(() => import('./pages/OrdersPage'), 'OrdersPage');
+const SearchPage = lazyPage(() => import('./pages/SearchPage'), 'SearchPage');
+const KnowledgeBasePage = lazyPage(() => import('./pages/KnowledgeBasePage'), 'KnowledgeBasePage');
+const AnalyticsPage = lazyPage(() => import('./pages/AnalyticsPage'), 'AnalyticsPage');
+const SettingsPage = lazyPage(() => import('./pages/SettingsPage'), 'SettingsPage');
+const SupportTicketsPage = lazyPage(() => import('./pages/SupportTicketsPage'), 'SupportTicketsPage');
+const DocumentationPage = lazyPage(() => import('./pages/DocumentationPage'), 'DocumentationPage');
+const PrivacyPolicyPage = lazyPage(() => import('./pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
+const TermsPage = lazyPage(() => import('./pages/TermsPage'), 'TermsPage');
+const DataDeletionPage = lazyPage(() => import('./pages/DataDeletionPage'), 'DataDeletionPage');
+const LandingPage = lazyPage(() => import('./pages/LandingPage'), 'LandingPage');
+const WebchatStandalonePage = lazyPage(() => import('./pages/WebchatStandalonePage'), 'WebchatStandalonePage');
 
 // Protected Route wrapper
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -73,6 +77,107 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
+function AppRoutes() {
+  const { pathname } = useLocation();
+  return (
+    <PageLoader pageKey={pathname}>
+      <Routes>
+        {/* Public Routes */}
+        <Route
+          path="/login"
+          element={
+            <PublicRoute>
+              <LoginPage />
+            </PublicRoute>
+          }
+        />
+        <Route
+          path="/signup"
+          element={
+            <PublicRoute>
+              <SignupPage />
+            </PublicRoute>
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            <PublicRoute>
+              <ForgotPasswordPage />
+            </PublicRoute>
+          }
+        />
+        <Route
+          path="/reset-password"
+          element={
+            <PublicRoute>
+              <ResetPasswordPage />
+            </PublicRoute>
+          }
+        />
+
+        {/* Public Legal & Compliance Routes (Unauthenticated for Meta App Review & Direct Manual Access) */}
+        <Route
+          path="/welcome"
+          element={
+            <PublicRoute>
+              <LandingPage />
+            </PublicRoute>
+          }
+        />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/terms-of-service" element={<TermsPage />} />
+        <Route path="/data-deletion" element={<DataDeletionPage />} />
+        <Route path="/data-deletion-instructions" element={<DataDeletionPage />} />
+        <Route path="/docs" element={<DocumentationPage />} />
+        <Route path="/documentation" element={<DocumentationPage />} />
+        <Route path="/guide" element={<DocumentationPage />} />
+        <Route path="/manual" element={<DocumentationPage />} />
+
+        {/* Public Live Webchat Standalone Route */}
+        <Route path="/chat/:widgetKey" element={<WebchatStandalonePage />} />
+
+        {/* Protected Routes */}
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <AppLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<DashboardPage />} />
+          <Route path="inbox" element={<InboxPage />} />
+          <Route path="channels" element={<ChannelsPage />} />
+          <Route path="flows" element={<FlowsPage />} />
+          <Route path="flows/:id" element={<FlowEditorPage />} />
+          <Route path="contacts" element={<ContactsPage />} />
+          <Route path="campaigns" element={<CampaignsPage />} />
+          <Route path="campaigns/new" element={<NewCampaignPage />} />
+          <Route path="campaigns/:id" element={<CampaignDetailsPage />} />
+          <Route path="deals" element={<DealsPage />} />
+          <Route path="products" element={<ProductsPage />} />
+          <Route path="orders" element={<OrdersPage />} />
+          <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="knowledge-bases" element={<KnowledgeBasePage />} />
+          <Route path="docs" element={<DocumentationPage />} />
+          <Route path="documentation" element={<DocumentationPage />} />
+          <Route path="guide" element={<DocumentationPage />} />
+          <Route path="manual" element={<DocumentationPage />} />
+          <Route path="support" element={<SupportTicketsPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="search" element={<SearchPage />} />
+        </Route>
+
+        {/* Catch-all redirect */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </PageLoader>
+  );
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -80,99 +185,7 @@ function App() {
         <ToastProvider>
           <NotificationProvider>
             <DialogProvider>
-              <Routes>
-            {/* Public Routes */}
-            <Route
-              path="/login"
-              element={
-                <PublicRoute>
-                  <LoginPage />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/signup"
-              element={
-                <PublicRoute>
-                  <SignupPage />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/forgot-password"
-              element={
-                <PublicRoute>
-                  <ForgotPasswordPage />
-                </PublicRoute>
-              }
-            />
-            <Route
-              path="/reset-password"
-              element={
-                <PublicRoute>
-                  <ResetPasswordPage />
-                </PublicRoute>
-              }
-            />
-
-            {/* Public Legal & Compliance Routes (Unauthenticated for Meta App Review & Direct Manual Access) */}
-            <Route
-              path="/welcome"
-              element={
-                <PublicRoute>
-                  <LandingPage />
-                </PublicRoute>
-              }
-            />
-            <Route path="/privacy" element={<PrivacyPolicyPage />} />
-            <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/terms-of-service" element={<TermsPage />} />
-            <Route path="/data-deletion" element={<DataDeletionPage />} />
-            <Route path="/data-deletion-instructions" element={<DataDeletionPage />} />
-            <Route path="/docs" element={<DocumentationPage />} />
-            <Route path="/documentation" element={<DocumentationPage />} />
-            <Route path="/guide" element={<DocumentationPage />} />
-            <Route path="/manual" element={<DocumentationPage />} />
-
-            {/* Public Live Webchat Standalone Route */}
-            <Route path="/chat/:widgetKey" element={<WebchatStandalonePage />} />
-
-            {/* Protected Routes */}
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <AppLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="inbox" element={<InboxPage />} />
-              <Route path="channels" element={<ChannelsPage />} />
-              <Route path="flows" element={<FlowsPage />} />
-              <Route path="flows/:id" element={<FlowEditorPage />} />
-              <Route path="contacts" element={<ContactsPage />} />
-              <Route path="campaigns" element={<CampaignsPage />} />
-              <Route path="campaigns/new" element={<NewCampaignPage />} />
-              <Route path="campaigns/:id" element={<CampaignDetailsPage />} />
-              <Route path="deals" element={<DealsPage />} />
-              <Route path="products" element={<ProductsPage />} />
-              <Route path="orders" element={<OrdersPage />} />
-              <Route path="analytics" element={<AnalyticsPage />} />
-              <Route path="knowledge-bases" element={<KnowledgeBasePage />} />
-              <Route path="docs" element={<DocumentationPage />} />
-              <Route path="documentation" element={<DocumentationPage />} />
-              <Route path="guide" element={<DocumentationPage />} />
-              <Route path="manual" element={<DocumentationPage />} />
-              <Route path="support" element={<SupportTicketsPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="search" element={<SearchPage />} />
-            </Route>
-
-            {/* Catch-all redirect */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              <AppRoutes />
             </DialogProvider>
         </NotificationProvider>
       </ToastProvider>

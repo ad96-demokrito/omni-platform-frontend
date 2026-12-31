@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { PageLoader } from '../common/PageLoader';
 import { cn } from '../../lib/utils';
 
 export const AppLayout: React.FC = () => {
@@ -18,7 +19,9 @@ export const AppLayout: React.FC = () => {
       <div className="flex-1 flex flex-col lg:pl-64 min-w-0">
         <Topbar onOpenSidebar={() => setSidebarOpen(true)} />
         <main className={cn('flex-1 w-full mx-auto', isInbox ? 'p-0 sm:p-4 lg:p-6 max-w-full' : 'p-4 lg:p-8 max-w-7xl')}>
-          <Outlet />
+          <PageLoader pageKey={location.pathname}>
+            <Outlet />
+          </PageLoader>
         </main>
       </div>
     </div>
