@@ -24,6 +24,32 @@ interface KnownFailure {
 }
 
 const KNOWN_FAILURES: Record<string, KnownFailure> = {
+  // Our own codes (backend campaign-queue.ts and messages.service.ts)
+  OUTCOME_UNKNOWN: {
+    title: 'Not known whether this was sent',
+    hint: 'The connection was lost or the server stopped while sending. To avoid sending it twice, it is not tried again. Check the chat before writing to this contact.',
+    tone: 'amber',
+  },
+  PARTIALLY_SENT: {
+    title: 'Only part of the flow was sent',
+    hint: 'The first messages went out, then one failed. It is not tried again, because the first messages would be repeated.',
+    tone: 'amber',
+  },
+  CANCELLED: {
+    title: 'Campaign cancelled',
+    hint: 'The campaign was cancelled before this contact was messaged.',
+    tone: 'neutral',
+  },
+  OPTED_OUT: {
+    title: 'Contact opted out',
+    hint: 'This contact asked not to receive messages, so nothing was sent.',
+    tone: 'neutral',
+  },
+  WINDOW_CLOSED: {
+    title: '24-hour reply window is closed',
+    hint: "The customer hasn't written in the last 24 hours, so only an approved template message can be sent.",
+    tone: 'amber',
+  },
   '131049': {
     title: 'WhatsApp limited this marketing message',
     hint: 'Meta chose not to deliver this marketing message to protect the recipient from too many promotions. Trying again later, or sending a utility or service message instead, usually works.',

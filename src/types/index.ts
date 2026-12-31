@@ -726,7 +726,23 @@ export interface PipelineSummary {
 
 // Marketing Campaign
 export type CampaignType = 'broadcast' | 'drip' | 'flow';
-export type CampaignStatus = 'draft' | 'sending' | 'completed' | 'partially_failed' | 'failed';
+export type CampaignStatus =
+  | 'draft'
+  | 'sending'
+  | 'paused'
+  | 'cancelled'
+  | 'completed'
+  | 'partially_failed'
+  | 'failed';
+
+/** Answer to launching a campaign: `queued` for a broadcast or flow, `started` and `scheduled` for a drip. */
+export interface CampaignSendResult {
+  sent: number;
+  failed: number;
+  queued?: number;
+  started?: boolean;
+  scheduled?: number;
+}
 
 export interface BroadcastDefinition {
   text?: string;
@@ -802,7 +818,7 @@ export interface Campaign {
   updatedAt?: string;
 }
 
-export type CampaignRecipientStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'failed' | 'completed';
+export type CampaignRecipientStatus = 'pending' | 'processing' | 'sent' | 'delivered' | 'read' | 'failed' | 'completed';
 
 export interface CampaignRecipient {
   id: string;

@@ -1752,6 +1752,27 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </ul>
             </Card>
 
+            {/* Pausing, cancelling and retrying */}
+            <Card className="p-6 bg-white border border-gray-200 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
+                  <Megaphone className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">Pause, Cancel &amp; Retry a Campaign</h3>
+                  <p className="text-xs text-gray-500">On the campaign details page. Owner or Admin only.</p>
+                </div>
+              </div>
+              <ul className="space-y-1.5 text-xs text-gray-700 leading-relaxed list-disc list-inside">
+                <li>Campaigns are sent in the background, so you can close the page after starting one.</li>
+                <li><strong>Pause</strong> stops after the message being sent. <strong>Resume</strong> continues with the contacts still waiting.</li>
+                <li><strong>Cancel Campaign</strong> ends it for good. Contacts still waiting are not messaged.</li>
+                <li><strong>Retry Failed</strong> appears when a finished campaign has contacts who did not get the message. Contacts who opted out, or who may already have received it, are left out.</li>
+                <li>If WhatsApp asks us to slow down, the message is tried again up to 5 times over about half an hour.</li>
+                <li>A campaign pauses by itself when its channel is disconnected. Reconnect the channel, then resume.</li>
+              </ul>
+            </Card>
+
             {/* Template lifecycle */}
             <Card className="p-6 bg-white border border-gray-200 space-y-3">
               <div className="flex items-center gap-3">

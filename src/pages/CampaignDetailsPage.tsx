@@ -50,7 +50,9 @@ import { Modal } from '../components/common/Modal';
 import { formatDateTime, cn } from '../lib/utils';
 import { DeliveryFailureNote } from '../components/common/DeliveryFailureNote';
 import { DripSchedulerNote } from '../components/campaigns/DripSchedulerNote';
+import { CampaignControls } from '../components/campaigns/CampaignControls';
 import { getDeliveryFailure } from '../utils/whatsapp-errors';
+import { describeCampaignLaunch } from '../utils/campaign-send';
 import {
   resolveTemplateMessage,
   findTemplateByName,
@@ -65,7 +67,7 @@ export const CampaignDetailsPage: React.FC = () => {
   const { showToast } = useToast();
   const { confirm } = useDialog();
   const { user } = useAuth();
-  const canExportResponses = user?.role === 'owner' || user?.role === 'admin';
+  const isManager = user?.role === 'owner' || user?.role === 'admin';
 
   const [analytics, setAnalytics] = useState<CampaignAnalytics | null>(null);
   const [campaign, setCampaign] = useState<Campaign | null>(null);
@@ -174,12 +176,7 @@ export const CampaignDetailsPage: React.FC = () => {
     setIsSending(true);
     try {
       const res = await campaignsApi.send(id);
-      showToast(
-        res.started
-          ? `Drip started for ${res.scheduled ?? 0} recipients`
-          : `Campaign sent successfully! (${res.sent} sent, ${res.failed} failed)`,
-        'success'
-      );
+      showToast(describeCampaignLaunch(res), 'success');
     } catch (err: any) {
       showToast(err?.message || 'Failed to send campaign', 'error');
     } finally {
@@ -336,6 +333,7 @@ export const CampaignDetailsPage: React.FC = () => {
                   campaign.status === 'completed'
                     ? 'success'
                     : campaign.status === 'sending' ||
+                      campaign.status === 'paused' ||
                       campaign.status === 'partially_failed' ||
                       campaign.status === 'failed'
                     ? 'warning'
@@ -382,7 +380,7 @@ export const CampaignDetailsPage: React.FC = () => {
         </div>
 
         {/* Header Action Buttons */}
-        <div className="flex items-center gap-2 self-start sm:self-center">
+        <div className="flex items-center gap-2 flex-wrap self-start sm:self-center">
           <Button
             variant="outline"
             size="sm"
@@ -393,7 +391,7 @@ export const CampaignDetailsPage: React.FC = () => {
             Refresh
           </Button>
 
-          {canExportResponses && def.flowId && (
+          {isManager && def.flowId && (
             <Button
               variant="outline"
               size="sm"
@@ -425,6 +423,16 @@ export const CampaignDetailsPage: React.FC = () => {
             </Button>
           )}
 
+          {isManager && (
+            <CampaignControls
+              campaign={campaign}
+              failedCount={metrics.failedCount}
+              onChanged={async () => {
+                await Promise.all([loadData(false), loadRecipients()]);
+              }}
+            />
+          )}
+
           <Button
             variant="outline"
             size="sm"
@@ -436,6 +444,16 @@ export const CampaignDetailsPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {campaign.status === 'paused' && (
+        <div role="status" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <p className="leading-relaxed">
+            This campaign is <strong>paused</strong> and sends nothing. Resume it to message the contacts still waiting, or
+            cancel it. Campaigns also pause by themselves when their channel is disconnected.
+          </p>
+        </div>
+      )}
 
       {consent && (consent.unknown > 0 || consent.optedOut > 0) && (
         <div role="note" className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -1039,7 +1057,7 @@ export const CampaignDetailsPage: React.FC = () => {
                                 ? 'success'
                                 : rec.status === 'sent'
                                 ? 'primary'
-                                : rec.status === 'pending'
+                                : rec.status === 'pending' || rec.status === 'processing'
                                 ? 'warning'
                                 : 'secondary'
                             }
@@ -1055,6 +1073,8 @@ export const CampaignDetailsPage: React.FC = () => {
                               ? rec.current_step > 0
                                 ? `Waiting for step ${rec.current_step + 1}`
                                 : 'Starting'
+                              : rec.status === 'processing'
+                              ? 'Sending'
                               : rec.status}
                           </Badge>
                         )}

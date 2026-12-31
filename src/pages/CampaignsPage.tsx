@@ -27,12 +27,13 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { describeCampaignLaunch } from '../utils/campaign-send';
 
 export const CampaignsPage: React.FC = () => {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filterType, setFilterType] = useState<'all' | 'flow' | 'broadcast' | 'drip'>('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'draft' | 'sending' | 'completed'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'draft' | 'sending' | 'paused' | 'completed'>('all');
   const [sendingId, setSendingId] = useState<string | null>(null);
 
   const { showToast } = useToast();
@@ -69,12 +70,7 @@ export const CampaignsPage: React.FC = () => {
     setSendingId(campaign.id);
     try {
       const res = await campaignsApi.send(campaign.id);
-      showToast(
-        res.started
-          ? `Drip started for ${res.scheduled ?? 0} recipients`
-          : `Campaign sent successfully! (${res.sent} sent, ${res.failed} failed)`,
-        'success'
-      );
+      showToast(describeCampaignLaunch(res), 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to send campaign', 'error');
     } finally {
@@ -187,7 +183,7 @@ export const CampaignsPage: React.FC = () => {
 
           <div className="flex items-center gap-2 sm:ml-auto">
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Status:</span>
-            {(['all', 'draft', 'sending', 'completed'] as const).map((status) => (
+            {(['all', 'draft', 'sending', 'paused', 'completed'] as const).map((status) => (
               <button
                 key={status}
                 onClick={() => setFilterStatus(status)}
@@ -278,6 +274,7 @@ export const CampaignsPage: React.FC = () => {
                             campaign.status === 'completed'
                               ? 'success'
                               : campaign.status === 'sending' ||
+                                campaign.status === 'paused' ||
                                 campaign.status === 'partially_failed' ||
                                 campaign.status === 'failed'
                               ? 'warning'

@@ -33,6 +33,7 @@ import type {
   Campaign,
   CampaignRecipient,
   CampaignAnalytics,
+  CampaignSendResult,
   SearchResults,
   DeepLinkResponse,
   SystemStatus,
@@ -371,13 +372,15 @@ export const campaignsApi = {
     definition?: any;
   }) => apiClient.post<Campaign>('/campaigns', data),
 
-  /** Broadcast/flow: sends now. Drip: starts the sequence (`started`, `scheduled` recipients). */
-  send: (id: string) =>
-    apiClient.post<{ sent: number; failed: number; started?: boolean; scheduled?: number }>(
-      `/campaigns/${id}/send`
-    ),
+  /** Launches a draft. The messages go out in the background. */
+  send: (id: string) => apiClient.post<CampaignSendResult>(`/campaigns/${id}/send`),
 
-  sendBroadcast: (id: string) => apiClient.post<{ sent: number; failed: number }>(`/campaigns/${id}/send`),
+  // Owner/admin only
+  pause: (id: string) => apiClient.post<{ status: 'paused' }>(`/campaigns/${id}/pause`),
+  resume: (id: string) => apiClient.post<{ status: 'sending' }>(`/campaigns/${id}/resume`),
+  cancel: (id: string) => apiClient.post<{ status: 'cancelled'; notSent: number }>(`/campaigns/${id}/cancel`),
+  retryFailed: (id: string) =>
+    apiClient.post<{ status: 'sending'; retried: number; skipped: number }>(`/campaigns/${id}/retry-failed`),
 
   delete: (id: string) => apiClient.delete<void>(`/campaigns/${id}`),
 
