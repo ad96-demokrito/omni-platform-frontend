@@ -89,7 +89,7 @@ export const authApi = {
   signup: (data: { tenantName: string; email: string; password: string; country?: string }) =>
     apiClient.post<AuthResponse>('/auth/signup', data),
 
-  login: (data: { email: string; password: string }) =>
+  login: (data: { email: string; password: string; rememberMe: boolean }) =>
     apiClient.post<AuthResponse>('/auth/login', data),
 
   getMe: () => apiClient.get<UserProfile>('/auth/me'),

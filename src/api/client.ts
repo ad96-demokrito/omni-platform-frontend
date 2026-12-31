@@ -1,3 +1,5 @@
+import { readToken } from '../lib/auth-token';
+
 const API_BASE_URL = '/api';
 
 interface ApiRequestOptions extends RequestInit {
@@ -36,17 +38,12 @@ class ApiClient {
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
-    // Load token from localStorage on init
-    this.token = localStorage.getItem('auth_token');
+    this.token = readToken();
   }
 
+  /** The login used for requests. AuthContext decides where it is stored (lib/auth-token). */
   setToken(token: string | null) {
     this.token = token;
-    if (token) {
-      localStorage.setItem('auth_token', token);
-    } else {
-      localStorage.removeItem('auth_token');
-    }
   }
 
   getToken(): string | null {

@@ -2,6 +2,14 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { apiClient } from '../api/client';
 import { authApi } from '../api';
 import { realtimeClient } from '../lib/socket';
+import {
+  announceSignOut,
+  clearToken,
+  listenToOtherTabs,
+  readToken,
+  requestTokenFromOtherTabs,
+  saveToken,
+} from '../lib/auth-token';
 import type { User, UserProfile, UpdateProfileData } from '../types';
 
 interface AuthContextType {
@@ -10,7 +18,8 @@ interface AuthContextType {
   tenantId: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Without `rememberMe` the login ends when the browser is closed, and after 12 hours at most. */
+  login: (email: string, password: string, rememberMe: boolean) => Promise<void>;
   signup: (tenantName: string, email: string, password: string, country?: string) => Promise<void>;
   logout: () => void;
   refreshProfile: () => Promise<void>;
@@ -37,7 +46,7 @@ function parseJwtPayload(token: string): { userId: string; tenantId: string; rol
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setTokenState] = useState<string | null>(() => localStorage.getItem('auth_token'));
+  const [token, setTokenState] = useState<string | null>(readToken);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -55,7 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Initialize user from saved token
   useEffect(() => {
     const initAuth = async () => {
-      const savedToken = localStorage.getItem('auth_token');
+      const savedToken = readToken() ?? (await requestTokenFromOtherTabs());
       if (savedToken) {
         const payload = parseJwtPayload(savedToken);
         if (payload && payload.userId && payload.tenantId) {
@@ -78,7 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             console.debug('[AuthContext] Initial profile sync failed:', err);
           }
         } else {
-          localStorage.removeItem('auth_token');
+          clearToken();
           apiClient.setToken(null);
         }
       }
@@ -91,12 +100,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     apiClient.setOnUnauthorized(() => {
       logout();
     });
+
+    // The login in use, not the stored one: the tab that signed out has already removed that.
+    return listenToOtherTabs(() => apiClient.getToken(), endSession);
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, rememberMe: boolean) => {
     setIsLoading(true);
     try {
-      const response = await authApi.login({ email, password });
+      const response = await authApi.login({ email, password, rememberMe });
       const payload = parseJwtPayload(response.token);
 
       const baseUser: User = {
@@ -111,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(baseUser);
       setTokenState(response.token);
       apiClient.setToken(response.token);
+      saveToken(response.token, rememberMe);
 
       // Attempt to load full profile immediately
       try {
@@ -144,6 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(baseUser);
       setTokenState(response.token);
       apiClient.setToken(response.token);
+      saveToken(response.token, true);
 
       try {
         const fullProfile = await authApi.getMe();
@@ -164,12 +178,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return updated;
   };
 
-  const logout = () => {
+  const endSession = () => {
     realtimeClient.disconnect();
     setUser(null);
     setTokenState(null);
     apiClient.setToken(null);
-    localStorage.removeItem('auth_token');
+    clearToken();
+  };
+
+  const logout = () => {
+    const endedToken = readToken();
+    endSession();
+    if (endedToken) announceSignOut(endedToken);
   };
 
   return (

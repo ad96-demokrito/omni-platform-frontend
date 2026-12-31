@@ -9,6 +9,7 @@ import { Button } from '../components/common/Button';
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
 
@@ -31,7 +32,7 @@ export const LoginPage: React.FC = () => {
 
     setIsLoading(true);
     try {
-      await login(email, password);
+      await login(email, password, rememberMe);
       showToast('Welcome back! Logged in successfully', 'success');
       navigate('/');
     } catch (error) {
@@ -81,7 +82,12 @@ export const LoginPage: React.FC = () => {
 
             <div className="flex items-center justify-between text-xs">
               <label className="flex items-center gap-2 text-gray-600 cursor-pointer">
-                <input type="checkbox" className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                />
                 <span>Remember me</span>
               </label>
               <Link to="/forgot-password" className="text-primary-600 hover:text-primary-700 font-semibold">
