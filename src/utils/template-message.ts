@@ -77,3 +77,7 @@ export function toTemplateMessage({ template, params, media, buttonParams, carou
 
 /** Shows how a message reads for a contact called Alex. */
 export const fillSampleName = (text: string): string => text.replace(/{{\s*name\s*(?:\|[^{}]*)?}}/g, 'Alex');
+
+/** A contact called Alex whose other fields are empty: those read as their fallback, or stay visible without one. */
+export const fillForSample = (text: string): string =>
+  fillSampleName(text).replace(/{{[^{}|]+\|([^{}]*)}}/g, (field, fallback: string) => fallback.trim() || field);

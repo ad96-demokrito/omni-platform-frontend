@@ -91,7 +91,10 @@ export const WhatsAppMessage: React.FC<WhatsAppMessageProps> = ({ message, isSta
   );
 };
 
-const HeaderMedia: React.FC<{ message: WhatsAppMessageData; isStatic: boolean }> = ({ message, isStatic }) => {
+type HeaderMediaData = Pick<WhatsAppMessageData, 'headerType' | 'headerMediaUrl' | 'headerFilename'>;
+
+/** The picture, video or document at the top of a message; a placeholder when it cannot be shown. */
+export const HeaderMedia: React.FC<{ message: HeaderMediaData; isStatic?: boolean }> = ({ message, isStatic = false }) => {
   const [hasFailed, setHasFailed] = useState(false);
   const { headerType, headerMediaUrl = '', headerFilename } = message;
   // Meta sometimes returns an upload handle, which is not a link

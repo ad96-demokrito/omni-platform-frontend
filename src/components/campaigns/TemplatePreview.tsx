@@ -1,12 +1,8 @@
 import React, { useMemo } from 'react';
-import { fillSampleName, getFillableHeader, type TemplateDraft } from '../../utils/template-message';
+import { fillForSample, getFillableHeader, type TemplateDraft } from '../../utils/template-message';
 import { resolveTemplateMessage } from '../../utils/whatsapp-templates';
 import { WhatsAppTemplateLivePreview } from '../channels/WhatsAppTemplateLivePreview';
 import type { WhatsAppMessageData } from '../common/WhatsAppMessage';
-
-/** A contact called Alex whose other fields are empty: those read as their fallback, or stay visible without one. */
-const fillForSample = (text: string): string =>
-  fillSampleName(text).replace(/{{[^{}|]+\|([^{}]*)}}/g, (field, fallback: string) => fallback.trim() || field);
 
 /** How the filled-in template will look in WhatsApp. */
 export const TemplatePreview: React.FC<{ draft: TemplateDraft }> = ({ draft }) => {

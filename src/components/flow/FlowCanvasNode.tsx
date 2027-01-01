@@ -25,6 +25,7 @@ import type { FlowNode } from '../../types';
 import { Badge } from '../common/Badge';
 import { cn } from '../../lib/utils';
 import { usePermissions } from '../../hooks/usePermissions';
+import { TemplateStepThumbnails } from './TemplateStepThumbnails';
 
 export interface FlowNodeData {
   node: FlowNode;
@@ -213,14 +214,16 @@ export const FlowCanvasNode: React.FC<NodeProps<FlowNodeData>> = memo(({ data, s
                 {node.templateName}
               </span>
             </div>
-            {node.headerType && (
+            <TemplateStepThumbnails node={node} />
+            {node.headerType === 'TEXT' && (
               <div className="text-[10px] text-emerald-800 bg-emerald-50/80 px-1.5 py-0.5 rounded flex items-center gap-1 font-medium">
-                <span>{node.headerType === 'TEXT' ? '🔤' : '🖼️'} Header: {node.headerType}</span>
+                <span>🔤 Header: TEXT</span>
                 {node.headerValue && <span className="text-[9px] text-gray-500 truncate max-w-[110px]">({node.headerValue})</span>}
               </div>
             )}
             <p className="text-[10px] text-gray-500">
               Lang: {node.language || 'en_US'} • {node.buttons?.length || 0} buttons
+              {node.carouselCards?.length ? ` • ${node.carouselCards.length} cards` : ''}
             </p>
             {node.useTemplateSetup && (
               <p className="text-[10px] font-medium text-emerald-800">Uses the template's values</p>

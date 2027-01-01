@@ -477,7 +477,7 @@ export const mediaApi = {
     })();
     return apiClient.post<UploadMediaResult>('/media/upload', formData);
   },
-  getDownloadUrl: (key: string) => apiClient.get<{ downloadUrl: string }>(`/media/download-url`, { key }),
+  getDownloadUrl: (key: string) => apiClient.get<{ downloadUrl: string; fileUrl?: string }>(`/media/download-url`, { key }),
 };
 
 // ==================== COMMERCE & PRODUCTS API ====================

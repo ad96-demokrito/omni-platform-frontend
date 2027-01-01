@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CornerDownLeft, ExternalLink, Image as ImageIcon, Phone, Video } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { CarouselPreviewCard } from '../../utils/carousel-template';
+import { isShowableLink } from '../../utils/template-step-media';
 import { WhatsAppText } from './WhatsAppText';
 
 interface CarouselCardStripProps {
@@ -15,6 +16,28 @@ function ButtonIcon({ type }: { type: string }): React.ReactElement {
   if (type === 'PHONE_NUMBER') return <Phone className="w-3.5 h-3.5 shrink-0" />;
   return <CornerDownLeft className="w-3.5 h-3.5 shrink-0" />;
 }
+
+/** A card's picture or video; a placeholder when there is none or it cannot be loaded. */
+const CardMedia: React.FC<{ card: CarouselPreviewCard; number: number }> = ({ card, number }) => {
+  const [hasFailed, setHasFailed] = useState(false);
+  const onError = () => setHasFailed(true);
+  const url = hasFailed || !isShowableLink(card.mediaUrl) ? undefined : card.mediaUrl;
+  if (url && card.mediaType === 'IMAGE') {
+    return <img src={url} alt={`Card ${number}`} className="w-full h-full object-cover" loading="lazy" onError={onError} />;
+  }
+  if (url) {
+    return (
+      <video src={url} muted playsInline preload="metadata" onError={onError} className="w-full h-full object-cover bg-black" />
+    );
+  }
+  const Icon = card.mediaType === 'VIDEO' ? Video : ImageIcon;
+  return (
+    <div className="flex flex-col items-center text-slate-400 text-[10px] gap-0.5">
+      <Icon className="w-5 h-5" />
+      <span>Card {number}</span>
+    </div>
+  );
+};
 
 /** Horizontally scrolling WhatsApp-style carousel cards (display only). */
 export const CarouselCardStrip: React.FC<CarouselCardStripProps> = ({
@@ -37,31 +60,7 @@ export const CarouselCardStrip: React.FC<CarouselCardStripProps> = ({
           className="w-[190px] shrink-0 snap-start rounded-xl overflow-hidden bg-white dark:bg-[#1f2c34] text-slate-900 dark:text-slate-100 shadow-sm border border-black/5 dark:border-white/10"
         >
           <div className="aspect-[1.91/1] bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
-            {card.mediaUrl && card.mediaType === 'IMAGE' ? (
-              <img
-                src={card.mediaUrl}
-                alt={`Card ${index + 1}`}
-                className="w-full h-full object-cover"
-                loading="lazy"
-              />
-            ) : card.mediaUrl && card.mediaType === 'VIDEO' ? (
-              <video
-                src={card.mediaUrl}
-                muted
-                playsInline
-                preload="metadata"
-                className="w-full h-full object-cover bg-black"
-              />
-            ) : (
-              <div className="flex flex-col items-center text-slate-400 text-[10px] gap-0.5">
-                {card.mediaType === 'VIDEO' ? (
-                  <Video className="w-5 h-5" />
-                ) : (
-                  <ImageIcon className="w-5 h-5" />
-                )}
-                <span>Card {index + 1}</span>
-              </div>
-            )}
+            <CardMedia key={card.mediaUrl} card={card} number={index + 1} />
           </div>
 
           {card.bodyText !== undefined && (

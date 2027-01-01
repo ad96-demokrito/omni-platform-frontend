@@ -28,9 +28,6 @@ import {
   Clock,
   FileText,
   Flag,
-  Image as ImageIcon,
-  Video,
-  File,
   RefreshCw,
   HelpCircle,
   XCircle,
@@ -69,6 +66,10 @@ import { Spinner } from '../components/common/Tabs';
 import { Badge } from '../components/common/Badge';
 import { usePermissions } from '../hooks/usePermissions';
 import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
+import { CarouselCardStrip } from '../components/common/CarouselCardStrip';
+import { HeaderMedia } from '../components/common/WhatsAppMessage';
+import { FlowTemplatesContext } from '../components/flow/FlowTemplatesContext';
+import { useStepFiles } from '../hooks/useStepFiles';
 import { TemplateValues } from '../components/campaigns/TemplateValues';
 import { TemplateStepButtons } from '../components/flow/TemplateStepButtons';
 import { TemplateReplyRoutes } from '../components/flow/TemplateReplyRoutes';
@@ -80,6 +81,8 @@ import { FlowNodeHelpModal } from '../components/flow/FlowNodeHelpModal';
 import { FlowPublishDialog } from '../components/flow/FlowPublishDialog';
 import { FlowHistoryPanel } from '../components/flow/FlowHistoryPanel';
 import {
+  fillForSample,
+  fillSampleName,
   getFillableHeader,
   getTemplateDraftError,
   templateKey,
@@ -88,8 +91,16 @@ import {
 } from '../utils/template-message';
 import { fillFromSetup, hasUsableSetup, replaceTemplate, startTemplateDraft } from '../utils/template-setup';
 import { createReplyRoutes } from '../utils/flow-template-routes';
+import { getStepFiles } from '../utils/template-step-media';
+import {
+  cardsFromTemplateComponent,
+  getCarouselComponent,
+  previewCardFromSent,
+  type CarouselPreviewCard,
+} from '../utils/carousel-template';
 import { withLines } from '../utils/flow-lines';
 import { findTemplate } from '../utils/whatsapp-templates';
+import { cn } from '../lib/utils';
 import { isTemplateSendable } from '../lib/whatsapp-health';
 import { changedNodeBadges, diffFlowDefinitions } from '../utils/flow-diff';
 import {
@@ -304,6 +315,11 @@ const FlowEditorCanvas: React.FC = () => {
     : templateParams;
   const shownMedia = templateDraft?.media ?? templateMedia;
   const shownHeaderType = (templateDraft && getFillableHeader(templateDraft.template)) ?? templateHeaderType;
+
+  const shownCards = templateDraft?.carouselCards ?? carouselCards;
+  const shownFiles = useStepFiles(
+    getStepFiles({ template: selectedMetaTemplate, headerType: shownHeaderType, media: shownMedia, carouselCards: shownCards })
+  );
 
   /** Other numbers that have this template without saved values: a following node cannot be sent there. */
   const numbersWithoutValues =
@@ -1411,6 +1427,8 @@ const FlowEditorCanvas: React.FC = () => {
       if (previewMode === 'sample') {
         if (val && SAMPLE_INTERPOLATION_VALUES[val]) {
           val = SAMPLE_INTERPOLATION_VALUES[val];
+        } else if (val && fillSampleName(val) !== val) {
+          val = fillSampleName(val);
         } else if (val && val.startsWith('{{') && val.endsWith('}}')) {
           const innerKey = val.slice(2, -2).split('|')[0].trim();
           val = innerKey.replace('contact.attributes.', '').replace('contact.', '').toUpperCase();
@@ -1424,6 +1442,14 @@ const FlowEditorCanvas: React.FC = () => {
     });
     return interpolated;
   }, [selectedMetaTemplate, shownParams, templateName, previewMode]);
+
+  const getPreviewCards = (): CarouselPreviewCard[] => {
+    const sent = shownCards.map((card, i) => ({ ...card, mediaUrl: undefined, headerValue: shownFiles.cards[i]?.url }));
+    const carousel = getCarouselComponent(selectedMetaTemplate);
+    const cards = carousel ? cardsFromTemplateComponent(carousel, sent) : sent.map(previewCardFromSent);
+    if (previewMode === 'raw') return cards;
+    return cards.map((card) => ({ ...card, bodyText: card.bodyText && fillForSample(card.bodyText) }));
+  };
 
   const previewFooterText = useMemo(() => {
     return selectedMetaTemplate?.components?.find((c) => c.type === 'FOOTER')?.text;
@@ -1492,58 +1518,60 @@ const FlowEditorCanvas: React.FC = () => {
 
       {/* Main Canvas Area */}
       <div className="flex-1 w-full h-full relative">
-        <ReactFlow
-          nodes={displayNodes}
-          edges={edges}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onNodesDelete={(deletedNodes) => {
-            deletedNodes.forEach((dn) => handleDeleteNode(dn.id));
-          }}
-          deleteKeyCode={canManage ? ['Backspace', 'Delete'] : null}
-          nodesDraggable={canManage}
-          nodesConnectable={canManage}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          fitView
-          minZoom={0.2}
-          maxZoom={2}
-          defaultEdgeOptions={{ type: 'custom' }}
-        >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#cbd5e1" />
-
-          {/* Minimap Viewport Overlay */}
-          <MiniMap
-            nodeStrokeColor="#94a3b8"
-            nodeColor={(n) => {
-              if (n.data?.node?.type === 'template') return '#10b981';
-              if (n.data?.node?.type === 'wait') return '#f59e0b';
-              if (n.data?.node?.type === 'message') return '#0284c7';
-              if (n.data?.node?.type === 'condition') return '#ea580c';
-              if (n.data?.node?.type === 'input') return '#9333ea';
-              return '#64748b';
+        <FlowTemplatesContext.Provider value={approvedTemplates}>
+          <ReactFlow
+            nodes={displayNodes}
+            edges={edges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodesDelete={(deletedNodes) => {
+              deletedNodes.forEach((dn) => handleDeleteNode(dn.id));
             }}
-            className="!rounded-2xl !border !border-gray-200/80 !shadow-lg !bg-white/90 !backdrop-blur-sm !m-4"
-          />
+            deleteKeyCode={canManage ? ['Backspace', 'Delete'] : null}
+            nodesDraggable={canManage}
+            nodesConnectable={canManage}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            fitView
+            minZoom={0.2}
+            maxZoom={2}
+            defaultEdgeOptions={{ type: 'custom' }}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#cbd5e1" />
 
-          {/* Canvas Helper Legend */}
-          <Panel position="top-right" className="bg-white/90 backdrop-blur-md p-2.5 rounded-2xl border border-gray-200 shadow-xs text-[10px] space-y-1">
-            <span className="font-bold text-gray-700 block">Port Color Guide</span>
-            <div className="flex items-center gap-1.5 text-sky-700">
-              <span className="w-2 h-2 rounded-full bg-sky-500" /> Continue / Next
-            </div>
-            <div className="flex items-center gap-1.5 text-emerald-700">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" /> WhatsApp Delivered
-            </div>
-            <div className="flex items-center gap-1.5 text-rose-700">
-              <span className="w-2 h-2 rounded-full bg-rose-500" /> WhatsApp Failed / Error
-            </div>
-            <div className="flex items-center gap-1.5 text-purple-700">
-              <span className="w-2 h-2 rounded-full bg-purple-500" /> Quick-Reply Buttons
-            </div>
-          </Panel>
-        </ReactFlow>
+            {/* Minimap Viewport Overlay */}
+            <MiniMap
+              nodeStrokeColor="#94a3b8"
+              nodeColor={(n) => {
+                if (n.data?.node?.type === 'template') return '#10b981';
+                if (n.data?.node?.type === 'wait') return '#f59e0b';
+                if (n.data?.node?.type === 'message') return '#0284c7';
+                if (n.data?.node?.type === 'condition') return '#ea580c';
+                if (n.data?.node?.type === 'input') return '#9333ea';
+                return '#64748b';
+              }}
+              className="!rounded-2xl !border !border-gray-200/80 !shadow-lg !bg-white/90 !backdrop-blur-sm !m-4"
+            />
+
+            {/* Canvas Helper Legend */}
+            <Panel position="top-right" className="bg-white/90 backdrop-blur-md p-2.5 rounded-2xl border border-gray-200 shadow-xs text-[10px] space-y-1">
+              <span className="font-bold text-gray-700 block">Port Color Guide</span>
+              <div className="flex items-center gap-1.5 text-sky-700">
+                <span className="w-2 h-2 rounded-full bg-sky-500" /> Continue / Next
+              </div>
+              <div className="flex items-center gap-1.5 text-emerald-700">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" /> WhatsApp Delivered
+              </div>
+              <div className="flex items-center gap-1.5 text-rose-700">
+                <span className="w-2 h-2 rounded-full bg-rose-500" /> WhatsApp Failed / Error
+              </div>
+              <div className="flex items-center gap-1.5 text-purple-700">
+                <span className="w-2 h-2 rounded-full bg-purple-500" /> Quick-Reply Buttons
+              </div>
+            </Panel>
+          </ReactFlow>
+        </FlowTemplatesContext.Provider>
       </div>
 
       {/* ================= Node Editor Modal ================= */}
@@ -1941,7 +1969,12 @@ const FlowEditorCanvas: React.FC = () => {
 
                   {/* WhatsApp Message Bubble Container */}
                   <div className="flex-1 flex flex-col justify-start space-y-2 overflow-y-auto">
-                    <div className="self-start max-w-[96%] bg-white rounded-2xl rounded-tl-xs shadow-md border border-gray-200/60 overflow-hidden">
+                    <div
+                      className={cn(
+                        'self-start max-w-[96%] bg-white rounded-2xl rounded-tl-xs shadow-md border border-gray-200/60 overflow-hidden',
+                        shownFiles.header && 'w-[300px]'
+                      )}
+                    >
                       {/* Media or Text Header Preview */}
                       {previewHeaderText && (
                         <div className="p-3 pb-1 font-bold text-xs text-gray-900 border-b border-gray-100">
@@ -1949,54 +1982,15 @@ const FlowEditorCanvas: React.FC = () => {
                         </div>
                       )}
 
-                      {shownHeaderType === 'IMAGE' && (
-                        <div className="bg-emerald-950/10 flex flex-col items-center justify-center min-h-[120px] p-2 text-center border-b border-gray-100">
-                          {(shownMedia.headerValue || '') &&
-                          ((shownMedia.headerValue || '').startsWith('http://') ||
-                            (shownMedia.headerValue || '').startsWith('https://') ||
-                            (shownMedia.headerValue || '').startsWith('/api/')) ? (
-                            <img
-                              src={shownMedia.headerValue}
-                              alt="Header Preview"
-                              className="w-full h-32 object-cover rounded-lg"
-                              onError={(e) => {
-                                (e.target as any).style.display = 'none';
-                              }}
-                            />
-                          ) : (
-                            <div className="flex flex-col items-center gap-1 text-emerald-800 p-3">
-                              <ImageIcon className="w-8 h-8 opacity-70" />
-                              <span className="text-[11px] font-semibold">Image Header</span>
-                              <span className="text-[9px] font-mono text-gray-600 truncate max-w-[200px]">
-                                {shownMedia.headerValue || '{{variable}} or uploaded image'}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {shownHeaderType === 'VIDEO' && (
-                        <div className="bg-purple-950/10 flex flex-col items-center justify-center min-h-[120px] p-4 text-center border-b border-gray-100 text-purple-900">
-                          <Video className="w-8 h-8 opacity-70 mb-1" />
-                          <span className="text-[11px] font-semibold">Video Header Attachment</span>
-                          <span className="text-[9px] font-mono text-gray-600 truncate max-w-[200px]">
-                            {shownMedia.filename ? `📎 ${shownMedia.filename}` : shownMedia.headerValue || '{{videoUrl}}'}
-                          </span>
-                        </div>
-                      )}
-
-                      {shownHeaderType === 'DOCUMENT' && (
-                        <div className="bg-amber-950/10 flex items-center gap-2 p-3 border-b border-gray-100 text-amber-950">
-                          <File className="w-7 h-7 text-amber-700 shrink-0" />
-                          <div className="overflow-hidden">
-                            <span className="text-xs font-bold truncate block">
-                              {shownMedia.filename || 'PDF Document'}
-                            </span>
-                            <span className="text-[10px] font-mono text-gray-600 truncate block">
-                              {shownMedia.headerValue || '{{invoicePdfUrl}}'}
-                            </span>
-                          </div>
-                        </div>
+                      {shownFiles.header && (
+                        <HeaderMedia
+                          key={shownFiles.header.url}
+                          message={{
+                            headerType: shownFiles.header.type,
+                            headerMediaUrl: shownFiles.header.url,
+                            headerFilename: shownFiles.header.label,
+                          }}
+                        />
                       )}
 
                       {/* Body Text */}
@@ -2017,8 +2011,18 @@ const FlowEditorCanvas: React.FC = () => {
                         <CheckCheck className="w-3.5 h-3.5 text-sky-500" />
                       </div>
 
-                      <TemplateStepButtons template={selectedMetaTemplate} routes={templateButtons} />
+                      {/* A carousel shows its buttons on the cards below */}
+                      {shownCards.length === 0 && (
+                        <TemplateStepButtons template={selectedMetaTemplate} routes={templateButtons} />
+                      )}
                     </div>
+
+                    <CarouselCardStrip cards={getPreviewCards()} />
+                    {[shownFiles.header, ...shownFiles.cards].some((file) => file?.isSample) && (
+                      <p className="text-[10px] text-gray-600">
+                        Shows the sample the template was approved with. The customer gets the file you choose.
+                      </p>
+                    )}
 
                     {/* Default Route Info Tag */}
                     <div className="flex items-center justify-center gap-1.5 text-[10px] font-medium text-gray-500 pt-1">

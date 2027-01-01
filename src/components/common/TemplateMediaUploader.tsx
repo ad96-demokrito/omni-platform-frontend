@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { mediaApi, UploadMediaResult } from '../../api';
+import { useMediaLinks } from '../../hooks/useMediaLinks';
 
 export interface TemplateMediaValue {
   headerValue?: string;
@@ -89,6 +90,7 @@ export const TemplateMediaUploader: React.FC<TemplateMediaUploaderProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const linkOf = useMediaLinks([value?.mediaStorageKey]);
 
   if (headerType === 'TEXT') {
     return (
@@ -197,6 +199,7 @@ export const TemplateMediaUploader: React.FC<TemplateMediaUploaderProps> = ({
     setErrorMessage(null);
   };
 
+  const shownUrl = linkOf(value?.mediaStorageKey) ?? value?.headerValue;
   const hasSelectedMedia = Boolean(value?.mediaStorageKey || value?.headerValue);
   const isDirectUrlOrVar = Boolean(
     value?.headerValue &&
@@ -253,9 +256,10 @@ export const TemplateMediaUploader: React.FC<TemplateMediaUploaderProps> = ({
               <div className="flex items-center space-x-3 overflow-hidden">
                 {/* Media Thumbnail or Type Icon */}
                 <div className="w-12 h-12 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
-                  {headerType === 'IMAGE' && value?.headerValue ? (
+                  {headerType === 'IMAGE' && shownUrl ? (
                     <img
-                      src={value.headerValue}
+                      key={shownUrl}
+                      src={shownUrl}
                       alt="Header Preview"
                       className="w-full h-full object-cover"
                       onError={(e) => {

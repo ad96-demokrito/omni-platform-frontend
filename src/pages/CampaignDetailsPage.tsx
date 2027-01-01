@@ -54,6 +54,7 @@ import { TemplateValueList } from '../components/campaigns/TemplateValueList';
 import { CampaignControls } from '../components/campaigns/CampaignControls';
 import { getDeliveryFailure } from '../utils/whatsapp-errors';
 import { describeCampaignLaunch, describeDripStep } from '../utils/campaign-send';
+import { useMediaLinks } from '../hooks/useMediaLinks';
 import { resolveTemplateMessage } from '../utils/whatsapp-templates';
 
 // How often the page re-reads analytics while messages are still being sent or awaiting receipts
@@ -216,6 +217,7 @@ export const CampaignDetailsPage: React.FC = () => {
   };
 
   const def: any = campaign?.definition || {};
+  const headerUrl = useMediaLinks([def.mediaStorageKey])(def.mediaStorageKey) ?? def.headerValue;
 
   // Fetch dynamic templates from the campaign's channel
   useEffect(() => {
@@ -846,9 +848,10 @@ export const CampaignDetailsPage: React.FC = () => {
                     {/* Header Media / Doc */}
                     {def.headerType === 'IMAGE' && (
                       <div className="bg-slate-200 flex items-center justify-center min-h-[120px] max-h-[160px] overflow-hidden">
-                        {def.headerValue ? (
+                        {headerUrl ? (
                           <img
-                            src={def.headerValue}
+                            key={headerUrl}
+                            src={headerUrl}
                             alt="Header"
                             className="w-full h-auto object-cover"
                             onError={(e) => {
