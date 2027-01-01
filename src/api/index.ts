@@ -764,7 +764,7 @@ export const complianceApi = {
     apiClient.post<ContactDataExportBundle>('/compliance/export', { contactId }),
 
   purgeContact: (contactId: string) =>
-    apiClient.post<{ message: string; deletedItemsCount: { conversations: number; messages: number } }>(
+    apiClient.post<{ message: string; deletedItemsCount: { conversations: number; messages: number; files: number } }>(
       '/compliance/purge',
       { contactId }
     ),
