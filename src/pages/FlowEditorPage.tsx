@@ -86,6 +86,7 @@ import {
 } from '../utils/template-message';
 import { fillFromSetup, hasUsableSetup, replaceTemplate, startTemplateDraft } from '../utils/template-setup';
 import { createReplyRoutes, isRouteWithoutReply } from '../utils/flow-template-routes';
+import { withLines } from '../utils/flow-lines';
 import { findTemplate } from '../utils/whatsapp-templates';
 import { isTemplateSendable } from '../lib/whatsapp-health';
 import { changedNodeBadges, diffFlowDefinitions } from '../utils/flow-diff';
@@ -147,6 +148,9 @@ const FlowEditorCanvas: React.FC = () => {
   // React Flow State
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNodeData>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  /** Current lines for handleOpenEdit, which the nodes keep from when they were created. */
+  const edgesRef = useRef(edges);
+  edgesRef.current = edges;
 
   // Undo / Redo History: snapshots of the serialized graph, recorded after each pause in editing.
   const historyRef = useRef<{ stack: FlowDefinition[]; index: number }>({ stack: [], index: -1 });
@@ -506,66 +510,7 @@ const FlowEditorCanvas: React.FC = () => {
 
   // Serialize React Flow canvas state back to backend FlowDefinition
   const serializeGraph = useCallback((): FlowDefinition => {
-    const serializedNodes: FlowNode[] = nodes.map((rn) => {
-      const baseNode = { ...rn.data.node, position: rn.position };
-
-      // Rebuild outbound ports & next pointers from connected edges
-      const outgoing = edges.filter((e) => e.source === rn.id);
-
-      if (baseNode.type === 'message' || baseNode.type === 'template') {
-        const delEdge = outgoing.find((e) => e.sourceHandle === 'delivered');
-        const failEdge = outgoing.find((e) => e.sourceHandle === 'failed');
-        const contEdge = outgoing.find((e) => e.sourceHandle === 'continue');
-
-        baseNode.onDelivered = delEdge?.target || undefined;
-        baseNode.onFailed = failEdge?.target || undefined;
-        baseNode.next = contEdge?.target || undefined;
-
-        if (baseNode.type === 'template' && baseNode.buttons) {
-          baseNode.buttons = baseNode.buttons.map((btn, bIdx) => {
-            const btnEdge = outgoing.find((e) => e.sourceHandle === `btn_${bIdx}`);
-            return {
-              ...btn,
-              next: btnEdge?.target || btn.next || '',
-            };
-          });
-        }
-      } else if (baseNode.type === 'condition') {
-        if (baseNode.branches) {
-          baseNode.branches = baseNode.branches.map((b, bIdx) => {
-            const bEdge = outgoing.find((e) => e.sourceHandle === `branch_${bIdx}`);
-            return {
-              ...b,
-              next: bEdge?.target || b.next || '',
-            };
-          });
-        }
-        const defEdge = outgoing.find((e) => e.sourceHandle === 'default');
-        baseNode.default = defEdge?.target || undefined;
-      } else if (baseNode.type === 'ai_agent') {
-        const contEdge = outgoing.find((e) => e.sourceHandle === 'continue');
-        const fallbackEdge = outgoing.find((e) => e.sourceHandle === 'fallback');
-        baseNode.next = contEdge?.target || undefined;
-        baseNode.onFallback = fallbackEdge?.target || undefined;
-      } else if (baseNode.type === 'intent_router') {
-        if (baseNode.branches) {
-          baseNode.branches = baseNode.branches.map((b, bIdx) => {
-            const bEdge = outgoing.find((e) => e.sourceHandle === `intent_${bIdx}`);
-            return {
-              ...b,
-              next: bEdge?.target || b.next || '',
-            };
-          });
-        }
-        const defEdge = outgoing.find((e) => e.sourceHandle === 'default');
-        baseNode.default = defEdge?.target || undefined;
-      } else if (baseNode.type === 'wait' || baseNode.type === 'input' || baseNode.type === 'action') {
-        const contEdge = outgoing.find((e) => e.sourceHandle === 'continue' || !e.sourceHandle);
-        baseNode.next = contEdge?.target || undefined;
-      }
-
-      return baseNode;
-    });
+    const serializedNodes = nodes.map((rn) => withLines({ ...rn.data.node, position: rn.position }, edges));
 
     return {
       entryNodeId,
@@ -622,7 +567,9 @@ const FlowEditorCanvas: React.FC = () => {
   }, []);
 
   // Open Edit Node Modal
-  const handleOpenEdit = useCallback((targetNode: FlowNode) => {
+  const handleOpenEdit = useCallback((clickedNode: FlowNode) => {
+    // Lines drawn or deleted on the canvas are not in the node yet
+    const targetNode = withLines(clickedNode, edgesRef.current);
     setIsNewNode(false);
     setEditingNodeId(targetNode.id);
     setNodeType(targetNode.type);
@@ -921,7 +868,8 @@ const FlowEditorCanvas: React.FC = () => {
             type: 'custom',
             label: edgeLabel,
           },
-          eds
+          // A port leads to one step: a new line takes the place of the old one
+          eds.filter((e) => e.source !== params.source || e.sourceHandle !== params.sourceHandle)
         )
       );
     },
@@ -1165,13 +1113,16 @@ const FlowEditorCanvas: React.FC = () => {
 
     // Synchronize ReactFlow visual edges with Next Step & Branch routing configurations
     setEdges((currentEdges) => {
+      // The form does not show these lines, so they stay unless the step changed to a type without that port
+      const hasDelivery = nodeType === 'message' || nodeType === 'template';
       const updatedEdges = currentEdges.filter(
         (e) =>
           !(
             e.source === editingNodeId &&
             (e.sourceHandle === 'continue' ||
-              e.sourceHandle === 'delivered' ||
               e.sourceHandle === 'default' ||
+              (!hasDelivery && (e.sourceHandle === 'delivered' || e.sourceHandle === 'failed')) ||
+              (nodeType !== 'ai_agent' && e.sourceHandle === 'fallback') ||
               e.sourceHandle?.startsWith('btn_') ||
               e.sourceHandle?.startsWith('branch_') ||
               e.sourceHandle?.startsWith('intent_'))
@@ -1192,7 +1143,7 @@ const FlowEditorCanvas: React.FC = () => {
 
       // 2. Template Quick-Reply Buttons
       if (nodeType === 'template') {
-        templateButtons.forEach((btn, bIdx) => {
+        templateButtons.filter((b) => b.buttonText.trim()).forEach((btn, bIdx) => {
           if (btn.next?.trim()) {
             updatedEdges.push({
               id: `e-${editingNodeId}-btn-${bIdx}-${btn.next.trim()}`,
@@ -1208,7 +1159,7 @@ const FlowEditorCanvas: React.FC = () => {
 
       // 3. Condition Branches & Default Route
       if (nodeType === 'condition') {
-        conditionBranches.forEach((br, bIdx) => {
+        conditionBranches.filter((b) => b.equals).forEach((br, bIdx) => {
           if (br.next?.trim()) {
             updatedEdges.push({
               id: `e-${editingNodeId}-branch-${bIdx}-${br.next.trim()}`,
@@ -1234,7 +1185,7 @@ const FlowEditorCanvas: React.FC = () => {
 
       // 4. Intent Router Branches & Default Route
       if (nodeType === 'intent_router') {
-        intentBranches.forEach((ibr, iIdx) => {
+        intentBranches.filter((b) => b.intent.trim()).forEach((ibr, iIdx) => {
           if (ibr.next?.trim()) {
             updatedEdges.push({
               id: `e-${editingNodeId}-intent-${iIdx}-${ibr.next.trim()}`,
