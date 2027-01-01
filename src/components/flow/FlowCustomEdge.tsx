@@ -4,8 +4,10 @@ import {
   EdgeLabelRenderer,
   EdgeProps,
   getBezierPath,
+  useReactFlow,
 } from 'reactflow';
 import { X } from 'lucide-react';
+import { cn } from '../../lib/utils';
 
 export const FlowCustomEdge: React.FC<EdgeProps> = memo(({
   id,
@@ -18,8 +20,8 @@ export const FlowCustomEdge: React.FC<EdgeProps> = memo(({
   sourceHandleId,
   label,
   selected,
-  data,
 }) => {
+  const { deleteElements } = useReactFlow();
   const [edgePath, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -49,10 +51,10 @@ export const FlowCustomEdge: React.FC<EdgeProps> = memo(({
 
   const handleEdgeDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (data?.onDeleteEdge) {
-      data.onDeleteEdge(id);
-    }
+    deleteElements({ edges: [{ id }] });
   };
+  // Hidden until the line is pointed at, selected, or the button is reached with the keyboard
+  const buttonVisibility = cn('opacity-0 group-hover:opacity-100 focus-visible:opacity-100', selected && 'opacity-100');
 
   return (
     <>
@@ -73,7 +75,8 @@ export const FlowCustomEdge: React.FC<EdgeProps> = memo(({
             transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
             pointerEvents: 'all',
           }}
-          className="group"
+          // Above the steps (a selected one has z-index 1000), which can cover the label
+          className={cn('group hover:z-[1001]', selected && 'z-[1001]')}
         >
           {label ? (
             <span
@@ -82,18 +85,25 @@ export const FlowCustomEdge: React.FC<EdgeProps> = memo(({
             >
               {label}
               <button
+                type="button"
                 onClick={handleEdgeDelete}
-                className="opacity-0 group-hover:opacity-100 hover:text-rose-600 transition-opacity p-0.5 rounded"
-                title="Delete Connection"
+                className={cn('hover:text-rose-600 transition-opacity p-0.5 rounded', buttonVisibility)}
+                title="Delete connection"
+                aria-label="Delete connection"
               >
                 <X className="w-2.5 h-2.5" />
               </button>
             </span>
           ) : (
             <button
+              type="button"
               onClick={handleEdgeDelete}
-              className="opacity-0 group-hover:opacity-100 p-1 bg-white border border-gray-300 rounded-full text-gray-500 hover:text-rose-600 shadow-xs transition-opacity"
+              className={cn(
+                'p-1 bg-white border border-gray-300 rounded-full text-gray-500 hover:text-rose-600 shadow-xs transition-opacity',
+                buttonVisibility,
+              )}
               title="Delete connection"
+              aria-label="Delete connection"
             >
               <X className="w-2.5 h-2.5" />
             </button>
