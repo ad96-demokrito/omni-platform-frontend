@@ -48,6 +48,8 @@ import {
 } from '../api';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useRefreshWhenOffline } from '../hooks/useRefreshWhenOffline';
+import { useOlderMessages } from '../hooks/useOlderMessages';
+import { MESSAGE_PAGE_SIZE, mergeNewestPage } from '../utils/message-pages';
 import { useDealMoney } from '../hooks/useDealMoney';
 import type {
   Conversation,
@@ -272,6 +274,19 @@ export const InboxPage: React.FC = () => {
     return null;
   };
 
+  const stopStickingToBottom = useCallback(() => {
+    stickToBottomRef.current = false;
+  }, []);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const { hasOlder, isLoadingOlder, hasFailed: olderFailed, loadOlder, startFrom } = useOlderMessages({
+    conversationId: selectedConvId,
+    messages,
+    setMessages,
+    feedRef: messagesContainerRef,
+    onBeforeAdd: stopStickingToBottom,
+  });
+
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     const feed = messagesContainerRef.current;
     if (!feed) return;
@@ -281,6 +296,7 @@ export const InboxPage: React.FC = () => {
   const handleMessagesScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const feed = e.currentTarget;
     stickToBottomRef.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+    if (feed.scrollTop < 100 && hasOlder && !olderFailed && !stickToBottomRef.current) void loadOlder();
   };
 
   // Images, videos and audio change the feed height after they load; stay on the latest message
@@ -389,9 +405,10 @@ export const InboxPage: React.FC = () => {
       stickToBottomRef.current = true;
       setIsLoadingMessages(true);
       try {
-        const msgs = await conversationsApi.getMessages(selectedConvId);
+        const msgs = await conversationsApi.getMessages(selectedConvId, { limit: MESSAGE_PAGE_SIZE });
         if (cancelled) return;
         setMessages(msgs);
+        startFrom(msgs);
         // The chat must not wait for the contact/deals/orders requests below (three more round trips)
         setIsLoadingMessages(false);
 
@@ -652,14 +669,18 @@ export const InboxPage: React.FC = () => {
       await refreshConversations();
       if (!selectedConvId || isSendingRef.current) return;
       try {
-        const msgs = await conversationsApi.getMessages(selectedConvId);
+        const msgs = await conversationsApi.getMessages(selectedConvId, { limit: MESSAGE_PAGE_SIZE });
         if (!isCurrent()) return;
-        setMessages((prev) => (JSON.stringify(msgs) === JSON.stringify(prev) ? prev : msgs));
+        if (mergeNewestPage(messagesRef.current, msgs) === null) startFrom(msgs);
+        setMessages((prev) => {
+          const next = mergeNewestPage(prev, msgs) ?? msgs;
+          return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+        });
       } catch {
         // Non-fatal: the next poll retries
       }
     },
-    [selectedConvId, refreshConversations]
+    [selectedConvId, refreshConversations, startFrom]
   );
   useRefreshWhenOffline(isConnected, refreshInbox);
 
@@ -1996,7 +2017,21 @@ export const InboxPage: React.FC = () => {
                   No messages in this conversation yet. Send the first message below.
                 </div>
               ) : (
-                messages.map((msg, index) => {
+                <>
+                {hasOlder && (
+                  <div className="text-center text-xs text-gray-500" role="status">
+                    {olderFailed && <span className="mr-2">Could not load earlier messages.</span>}
+                    <button
+                      type="button"
+                      onClick={() => void loadOlder()}
+                      disabled={isLoadingOlder}
+                      className="px-3 py-1.5 rounded-full bg-white border border-gray-200 font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                    >
+                      {isLoadingOlder ? 'Loading…' : olderFailed ? 'Try again' : 'Load earlier messages'}
+                    </button>
+                  </div>
+                )}
+                {messages.map((msg, index) => {
                   const isOutbound = msg.direction === 'outbound';
                   const mediaUrl = getMediaUrl(msg);
                   const msgType = msg.type || msg.content?.type || 'text';
@@ -2294,7 +2329,8 @@ export const InboxPage: React.FC = () => {
                       )}
                     </div>
                   );
-                })
+                })}
+                </>
               )}
               <div ref={messagesEndRef} />
             </div>

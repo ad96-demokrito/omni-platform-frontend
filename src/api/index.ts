@@ -294,8 +294,9 @@ export const conversationsApi = {
   get: (conversationId: string) =>
     apiClient.get<Conversation>(`/conversations/${conversationId}`),
 
-  getMessages: (conversationId: string) =>
-    apiClient.get<Message[]>(`/conversations/${conversationId}/messages`),
+  /** The newest messages, oldest first; with `before` (a message id) the ones just before that message. */
+  getMessages: (conversationId: string, page: { limit: number; before?: string }) =>
+    apiClient.get<Message[]>(`/conversations/${conversationId}/messages`, page),
 
   sendMessage: (conversationId: string, text: string) =>
     apiClient.post<Message>(`/conversations/${conversationId}/messages`, { text }),
