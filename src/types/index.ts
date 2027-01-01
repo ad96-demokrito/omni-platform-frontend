@@ -1219,6 +1219,8 @@ export interface IntentClassification {
 
 export interface RAGQueryResult {
   answer: string;
+  /** False when the documents do not answer the question. */
+  isAnswered: boolean;
   confidence: number;
   sources: Array<{
     documentTitle: string;

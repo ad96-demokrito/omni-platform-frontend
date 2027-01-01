@@ -1117,19 +1117,21 @@ export const InboxPage: React.FC = () => {
               <User className="w-3.5 h-3.5 text-primary-600 shrink-0" />
               <span className="truncate">CRM & Deals</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setRightPaneTab('copilot')}
-              className={cn(
-                'flex-1 py-1.5 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-all truncate',
-                rightPaneTab === 'copilot'
-                  ? 'bg-white text-violet-700 shadow-2xs font-bold'
-                  : 'text-gray-500 hover:text-violet-700'
-              )}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0" />
-              <span className="truncate">AI Copilot</span>
-            </button>
+            {canWorkConversations && (
+              <button
+                type="button"
+                onClick={() => setRightPaneTab('copilot')}
+                className={cn(
+                  'flex-1 py-1.5 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-all truncate',
+                  rightPaneTab === 'copilot'
+                    ? 'bg-white text-violet-700 shadow-2xs font-bold'
+                    : 'text-gray-500 hover:text-violet-700'
+                )}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                <span className="truncate">AI Copilot</span>
+              </button>
+            )}
           </div>
 
           {/* Inline Collapse Button on Desktop/Laptop */}

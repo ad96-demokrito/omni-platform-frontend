@@ -69,7 +69,7 @@ type AiProvider = NonNullable<KnowledgeBase['provider']>;
 
 const PROVIDER_LABELS: Record<AiProvider, string> = {
   anthropic: 'Claude Haiku 5.5',
-  openai: 'GPT-4o mini',
+  openai: 'GPT-6 Luna',
   auto: 'Automatic (Claude, then OpenAI)',
   offline: 'No AI chosen',
 };
@@ -372,7 +372,8 @@ export const KnowledgeBasePage: React.FC = () => {
         customSystemPrompt: (selectedKb as any).system_prompt || undefined,
       });
       setRagResult(res);
-      showToast(`AI Answer Generated (Confidence: ${(res.confidence * 100).toFixed(0)}%)`, 'success');
+      if (!res.isAnswered) showToast('The documents do not answer this question', 'info');
+      else showToast(`AI Answer Generated (Confidence: ${(res.confidence * 100).toFixed(0)}%)`, 'success');
     } catch (err: any) {
       showToast(err.message || 'RAG query failed', 'error');
     } finally {
@@ -656,18 +657,20 @@ export const KnowledgeBasePage: React.FC = () => {
                     <FileText className="w-3.5 h-3.5" />
                     Documents ({documents.length})
                   </button>
-                  <button
-                    onClick={() => setActiveTab('playground')}
-                    className={cn(
-                      'px-3 py-1.5 text-xs font-medium rounded-lg transition flex items-center gap-1.5',
-                      activeTab === 'playground'
-                        ? 'bg-white text-gray-900 shadow-sm'
-                        : 'text-gray-600 hover:text-gray-900'
-                    )}
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                    RAG Playground
-                  </button>
+                  {canWork && (
+                    <button
+                      onClick={() => setActiveTab('playground')}
+                      className={cn(
+                        'px-3 py-1.5 text-xs font-medium rounded-lg transition flex items-center gap-1.5',
+                        activeTab === 'playground'
+                          ? 'bg-white text-gray-900 shadow-sm'
+                          : 'text-gray-600 hover:text-gray-900'
+                      )}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                      RAG Playground
+                    </button>
+                  )}
                   <button
                     onClick={() => setActiveTab('settings')}
                     className={cn(
@@ -785,7 +788,7 @@ export const KnowledgeBasePage: React.FC = () => {
               )}
 
               {/* TAB 2: RAG Playground */}
-              {activeTab === 'playground' && (
+              {activeTab === 'playground' && canWork && (
                 <div className="mt-5 space-y-5">
                   <div>
                     <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5">
@@ -880,7 +883,9 @@ export const KnowledgeBasePage: React.FC = () => {
                         </div>
                         <div className="flex items-center gap-2">
                           <Badge variant="purple" size="sm">
-                            Confidence: {(ragResult.confidence * 100).toFixed(0)}%
+                            {ragResult.isAnswered
+                              ? `Confidence: ${(ragResult.confidence * 100).toFixed(0)}%`
+                              : 'Not in the documents'}
                           </Badge>
                           <Badge variant="secondary" size="sm">
                             Latency: {ragResult.latencyMs}ms

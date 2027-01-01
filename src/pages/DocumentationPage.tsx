@@ -166,7 +166,7 @@ export const DocumentationPage: React.FC = () => {
       title: '4. AI Copilot, RAG & Knowledge Bases',
       category: 'ai',
       icon: Brain,
-      summary: 'Hybrid LLM intelligence (Claude 3.5 Sonnet, GPT-4o), vector embeddings, document chunking, and AI Auto-Pilot.',
+      summary: 'Hybrid LLM intelligence (Claude Haiku 5.5, GPT-6 Luna), vector embeddings, document chunking, and AI Auto-Pilot.',
       badge: 'AI Powered',
       keywords: ['ai', 'copilot', 'rag', 'vector', 'knowledge base', 'claude', 'embeddings', 'pdf', 'chunking', 'auto-responder'],
     },
