@@ -60,6 +60,7 @@ export const DealsPage: React.FC = () => {
   const [editDealTitle, setEditDealTitle] = useState('');
   const [editDealValue, setEditDealValue] = useState('');
   const [editDealStage, setEditDealStage] = useState<Stage>('Lead');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const { formatDealValue, dealValueField } = useDealMoney();
   const { showToast } = useToast();
@@ -116,8 +117,9 @@ export const DealsPage: React.FC = () => {
 
   const handleUpdateDeal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDeal || !editDealTitle.trim()) return;
+    if (!editingDeal || !editDealTitle.trim() || isSavingEdit) return;
 
+    setIsSavingEdit(true);
     try {
       const updated = await dealsApi.update(editingDeal.id, {
         title: editDealTitle.trim(),
@@ -131,6 +133,8 @@ export const DealsPage: React.FC = () => {
       loadDeals(); // Refresh summary
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to update deal', 'error');
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -167,7 +171,7 @@ export const DealsPage: React.FC = () => {
   const openEditModal = (deal: Deal) => {
     setEditingDeal(deal);
     setEditDealTitle(deal.title);
-    setEditDealValue(String(deal.value));
+    setEditDealValue(String(deal.value ?? ''));
     setEditDealStage(deal.stage as Stage);
     setIsEditModalOpen(true);
   };
@@ -502,7 +506,7 @@ export const DealsPage: React.FC = () => {
               <Button variant="outline" type="button" onClick={() => setIsEditModalOpen(false)}>
                 Cancel
               </Button>
-              <Button variant="primary" type="submit">
+              <Button variant="primary" type="submit" isLoading={isSavingEdit}>
                 Save Changes
               </Button>
             </div>
