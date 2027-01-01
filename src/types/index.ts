@@ -1600,6 +1600,8 @@ export interface AnalyticsOverview {
   closedConversations: number;
   totalContacts: number;
   totalRevenue: number;
+  /** In whole units (rupees, dollars), largest first. Empty without paid orders. */
+  revenueByCurrency: { currency: string; amount: number }[];
   totalOrders: number;
   paidOrders: number;
   channelDistribution: { channelType: string; count: number }[];

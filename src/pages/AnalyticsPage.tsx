@@ -22,7 +22,7 @@ import {
   Activity,
   Users,
   MessageSquare,
-  DollarSign,
+  Banknote,
   ShoppingCart,
   Trash2,
   Info,
@@ -36,6 +36,7 @@ import type {
   WebhookSubscription,
   WebhookDeliveryLog,
 } from '../types';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useDialog } from '../context/DialogContext';
 import { Card, CardHeader, CardTitle, CardDescription } from '../components/common/Card';
@@ -44,8 +45,10 @@ import { Button } from '../components/common/Button';
 import { Modal } from '../components/common/Modal';
 import { Tabs, Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { formatMoney } from '../utils/money';
 
 export const AnalyticsPage: React.FC = () => {
+  const { user } = useAuth();
   const { showToast } = useToast();
   const { confirm } = useDialog();
   const [activeTab, setActiveTab] = useState<'overview' | 'sla' | 'traffic' | 'funnel' | 'webhooks'>('overview');
@@ -295,12 +298,18 @@ export const AnalyticsPage: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Commerce Revenue</span>
                     <span className="p-2 bg-indigo-50 rounded-xl text-indigo-600">
-                      <DollarSign className="w-5 h-5" />
+                      <Banknote className="w-5 h-5" />
                     </span>
                   </div>
-                  <p className="text-2xl font-black text-gray-900 mt-2">
-                    ${((overview.totalRevenue || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </p>
+                  {/* One line per currency: amounts in different currencies cannot be added up */}
+                  {(overview.revenueByCurrency.length > 0
+                    ? overview.revenueByCurrency
+                    : [{ currency: user?.currency || 'USD', amount: 0 }]
+                  ).map(({ currency, amount }) => (
+                    <p key={currency} className="text-2xl font-black text-gray-900 mt-2">
+                      {formatMoney(amount, currency)}
+                    </p>
+                  ))}
                   <div className="flex items-center gap-2 mt-2 text-xs text-gray-500">
                     <ShoppingCart className="w-3.5 h-3.5" />
                     <span>{overview.paidOrders} paid orders / {overview.totalOrders} total</span>
