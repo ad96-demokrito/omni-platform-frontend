@@ -71,10 +71,6 @@ import { Badge } from '../components/common/Badge';
 import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
 import { TemplateValues } from '../components/campaigns/TemplateValues';
 import { ManualTemplateParams } from '../components/flow/ManualTemplateParams';
-import {
-  getCarouselCardSpecs,
-  getCarouselComponent,
-} from '../utils/carousel-template';
 import { FlowCanvasNode, FlowNodeData } from '../components/flow/FlowCanvasNode';
 import { FlowCustomEdge } from '../components/flow/FlowCustomEdge';
 import { FlowToolbar } from '../components/flow/FlowToolbar';
@@ -89,6 +85,7 @@ import {
   type TemplateDraft,
 } from '../utils/template-message';
 import { fillFromSetup, hasUsableSetup, replaceTemplate, startTemplateDraft } from '../utils/template-setup';
+import { createReplyRoutes, isRouteWithoutReply } from '../utils/flow-template-routes';
 import { findTemplate } from '../utils/whatsapp-templates';
 import { isTemplateSendable } from '../lib/whatsapp-health';
 import { changedNodeBadges, diffFlowDefinitions } from '../utils/flow-diff';
@@ -251,8 +248,11 @@ const FlowEditorCanvas: React.FC = () => {
   const approvedTemplates = useMemo(() => {
     // With saved values on one number only, that copy is shown.
     const sendable = availableTemplates.filter(isTemplateSendable);
-    const ordered = [...sendable.filter((t) => !hasUsableSetup(t)), ...sendable.filter(hasUsableSetup)];
-    const byKey = new Map(ordered.map((t) => [templateKey(t), t]));
+    const byKey = new Map<string, ChannelTemplate>();
+    for (const template of sendable) {
+      const shown = byKey.get(templateKey(template));
+      if (!shown || (!hasUsableSetup(shown) && hasUsableSetup(template))) byKey.set(templateKey(template), template);
+    }
     return Array.from(byKey.values());
   }, [availableTemplates]);
 
@@ -290,6 +290,11 @@ const FlowEditorCanvas: React.FC = () => {
     setTemplateButtonParams(draft.buttonParams);
     setCarouselCards(draft.carouselCards);
   };
+
+  /** Routes of older flows for buttons that send nothing back; the flow would wait there. */
+  const routesWithoutReply = selectedMetaTemplate
+    ? templateButtons.filter((route) => isRouteWithoutReply(selectedMetaTemplate, route))
+    : [];
 
   // What the preview shows: with the template's values, the node itself has none
   const shownParams = templateDraft
@@ -722,28 +727,8 @@ const FlowEditorCanvas: React.FC = () => {
     // 1. Values: the ones saved with the template, or else empty fields
     applyTemplateDraft(startTemplateDraft(found));
 
-    // 2. Buttons the flow can branch on. A tapped card button comes back as its label, so a carousel
-    // branches on the distinct quick-reply labels across all cards.
-    const isCarouselTemplate = !!getCarouselComponent(found);
-    const buttonsComp = found.components?.find((c) => c.type === 'BUTTONS');
-    if (isCarouselTemplate) {
-      const replyLabels = new Set(
-        getCarouselCardSpecs(found)
-          .flatMap((spec) => spec.buttons)
-          .filter((b) => b.type === 'QUICK_REPLY' && b.text)
-          .map((b) => b.text)
-      );
-      setTemplateButtons(Array.from(replyLabels, (buttonText) => ({ buttonText, next: '' })));
-    } else if (buttonsComp?.buttons && buttonsComp.buttons.length > 0) {
-      setTemplateButtons(
-        buttonsComp.buttons.map((btn) => ({
-          buttonText: btn.text || '',
-          next: '',
-        }))
-      );
-    } else {
-      setTemplateButtons([]);
-    }
+    // 2. Answers the flow can branch on
+    setTemplateButtons(createReplyRoutes(found));
   };
 
   // Set Node as Entry Node
@@ -964,6 +949,8 @@ const FlowEditorCanvas: React.FC = () => {
             type: 'template',
             templateName: firstApproved.name,
             language: firstApproved.language || 'en_US',
+            useTemplateSetup: hasUsableSetup(firstApproved) || undefined,
+            buttons: createReplyRoutes(firstApproved),
           };
         } else {
           newNodeData = {
@@ -1926,6 +1913,26 @@ const FlowEditorCanvas: React.FC = () => {
                       <Plus className="w-3.5 h-3.5" /> Add Button
                     </button>
                   </div>
+
+                  {routesWithoutReply.length > 0 && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"
+                    >
+                      <span>
+                        {routesWithoutReply.map((route) => `“${route.buttonText}”`).join(', ')}: this button sends no
+                        reply, so the flow would wait here. Remove its route.
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setTemplateButtons(templateButtons.filter((r) => !routesWithoutReply.includes(r)))}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  )}
 
                   {templateButtons.length === 0 ? (
                     <div className="p-3 bg-white/80 rounded-xl border border-dashed border-purple-200 text-center text-xs text-purple-600">
