@@ -17,8 +17,36 @@ const replyLabels = (template: WhatsAppTemplate): Set<string> =>
 export const createReplyRoutes = (template: WhatsAppTemplate): TemplateButtonAction[] =>
   Array.from(replyLabels(template), (buttonText) => ({ buttonText, next: '' }));
 
-/** True for a route that waits for a button which sends nothing back. Older flows can have those. */
-export function isRouteWithoutReply(template: WhatsAppTemplate, { buttonText }: TemplateButtonAction): boolean {
-  const label = buttonText.trim();
-  return !replyLabels(template).has(label) && buttonsOf(template).some((button) => button.text.trim() === label);
+/** The flow compares an answer with a route without looking at capitals. */
+const normalize = (label: string): string => label.trim().toLowerCase();
+
+/**
+ * True for a route of a quick reply that the template does not have: added by hand, renamed in the template, or a
+ * website or call button. The flow would wait for a tap that cannot come. A route without a text is not saved.
+ */
+export const isRouteWithoutButton = (template: WhatsAppTemplate, { buttonText }: TemplateButtonAction): boolean =>
+  buttonText.trim() !== '' && ![...replyLabels(template)].some((label) => normalize(label) === normalize(buttonText));
+
+/** Routes for the quick replies that have none yet. */
+export const missingReplyRoutes = (template: WhatsAppTemplate, routes: TemplateButtonAction[]): TemplateButtonAction[] =>
+  createReplyRoutes(template).filter(
+    ({ buttonText }) => !routes.some((route) => normalize(route.buttonText) === normalize(buttonText))
+  );
+
+/**
+ * The buttons the customer gets, each label once, with the position of its route or -1. Without the template only the
+ * routes are known.
+ */
+export function previewButtons(
+  template: WhatsAppTemplate | undefined,
+  routes: TemplateButtonAction[]
+): { type: string; text: string; port: number }[] {
+  if (!template) return routes.map(({ buttonText }, port) => ({ type: 'QUICK_REPLY', text: buttonText, port }));
+  const unique = new Map(buttonsOf(template).map((button) => [`${button.type} ${button.text}`, button]));
+  return Array.from(unique.values(), ({ type, text }) => ({
+    type,
+    // WhatsApp writes the label of a copy button itself
+    text: type === 'COPY_CODE' ? 'Copy offer code' : text,
+    port: type === 'QUICK_REPLY' ? routes.findIndex((route) => normalize(route.buttonText) === normalize(text)) : -1,
+  }));
 }

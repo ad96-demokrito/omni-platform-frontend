@@ -26,7 +26,6 @@ import {
   Sparkles,
   Repeat,
   Clock,
-  MousePointerClick,
   FileText,
   Flag,
   Image as ImageIcon,
@@ -70,6 +69,8 @@ import { Spinner } from '../components/common/Tabs';
 import { Badge } from '../components/common/Badge';
 import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
 import { TemplateValues } from '../components/campaigns/TemplateValues';
+import { TemplateStepButtons } from '../components/flow/TemplateStepButtons';
+import { TemplateReplyRoutes } from '../components/flow/TemplateReplyRoutes';
 import { ManualTemplateParams } from '../components/flow/ManualTemplateParams';
 import { FlowCanvasNode, FlowNodeData } from '../components/flow/FlowCanvasNode';
 import { FlowCustomEdge } from '../components/flow/FlowCustomEdge';
@@ -85,7 +86,7 @@ import {
   type TemplateDraft,
 } from '../utils/template-message';
 import { fillFromSetup, hasUsableSetup, replaceTemplate, startTemplateDraft } from '../utils/template-setup';
-import { createReplyRoutes, isRouteWithoutReply } from '../utils/flow-template-routes';
+import { createReplyRoutes } from '../utils/flow-template-routes';
 import { withLines } from '../utils/flow-lines';
 import { findTemplate } from '../utils/whatsapp-templates';
 import { isTemplateSendable } from '../lib/whatsapp-health';
@@ -294,11 +295,6 @@ const FlowEditorCanvas: React.FC = () => {
     setTemplateButtonParams(draft.buttonParams);
     setCarouselCards(draft.carouselCards);
   };
-
-  /** Routes of older flows for buttons that send nothing back; the flow would wait there. */
-  const routesWithoutReply = selectedMetaTemplate
-    ? templateButtons.filter((route) => isRouteWithoutReply(selectedMetaTemplate, route))
-    : [];
 
   // What the preview shows: with the template's values, the node itself has none
   const shownParams = templateDraft
@@ -1845,105 +1841,12 @@ const FlowEditorCanvas: React.FC = () => {
                   <ManualTemplateParams params={templateParams} onChange={setTemplateParams} />
                 )}
 
-                {/* Quick-Reply Button Routing Ports */}
-                <div className="p-3.5 bg-purple-50/60 rounded-2xl border border-purple-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-purple-950 flex items-center gap-1 uppercase tracking-wider">
-                        <MousePointerClick className="w-3.5 h-3.5 text-purple-600" /> Quick-Reply Button Routing
-                      </span>
-                      <p className="text-[11px] text-purple-800">
-                        Configure interactive quick-reply buttons and assign target destination steps for each branch.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setTemplateButtons([...templateButtons, { buttonText: '', next: '' }])}
-                      className="text-xs text-purple-700 hover:text-purple-900 font-semibold flex items-center gap-1 bg-purple-100 px-2.5 py-1 rounded-lg transition-colors shadow-2xs"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Button
-                    </button>
-                  </div>
-
-                  {routesWithoutReply.length > 0 && (
-                    <div
-                      role="alert"
-                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"
-                    >
-                      <span>
-                        {routesWithoutReply.map((route) => `“${route.buttonText}”`).join(', ')}: this button sends no
-                        reply, so the flow would wait here. Remove its route.
-                      </span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setTemplateButtons(templateButtons.filter((r) => !routesWithoutReply.includes(r)))}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  )}
-
-                  {templateButtons.length === 0 ? (
-                    <div className="p-3 bg-white/80 rounded-xl border border-dashed border-purple-200 text-center text-xs text-purple-600">
-                      No interactive quick-reply buttons configured for this template.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {templateButtons.map((btn, idx) => (
-                        <div key={idx} className="bg-white p-2.5 rounded-xl border border-purple-100 shadow-2xs space-y-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono font-bold text-purple-700 px-2 py-1 rounded-lg bg-purple-50 shrink-0 border border-purple-200/60">
-                              Port: btn_{idx}
-                            </span>
-                            <input
-                              placeholder="Button Text (e.g. Yes, Confirm Order)"
-                              value={btn.buttonText}
-                              onChange={(e) => {
-                                const copy = [...templateButtons];
-                                copy[idx].buttonText = e.target.value;
-                                setTemplateButtons(copy);
-                              }}
-                              className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-purple-500 font-medium"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setTemplateButtons(templateButtons.filter((_, i) => i !== idx))}
-                              className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
-                              title="Remove button"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-
-                          {/* Target Node Selector for this button */}
-                          <div className="flex items-center gap-2 pt-1 border-t border-purple-50">
-                            <span className="text-[10px] font-semibold text-purple-900 shrink-0 flex items-center gap-1">
-                              <CornerDownRight className="w-3 h-3 text-purple-600" /> On Tap Route To:
-                            </span>
-                            <select
-                              value={btn.next || ''}
-                              onChange={(e) => {
-                                const copy = [...templateButtons];
-                                copy[idx].next = e.target.value;
-                                setTemplateButtons(copy);
-                              }}
-                              className="flex-1 rounded-lg border border-purple-200 px-2.5 py-1 text-xs bg-purple-50/40 text-gray-800 font-medium focus:outline-none focus:border-purple-500"
-                            >
-                              <option value="">-- Connect on Canvas (Port btn_{idx}) --</option>
-                              {availableTargetNodes.map((target) => (
-                                <option key={target.id} value={target.id}>
-                                  👉 Step: {target.id} ({target.type})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <TemplateReplyRoutes
+                  template={selectedMetaTemplate}
+                  routes={templateButtons}
+                  targets={availableTargetNodes}
+                  onChange={setTemplateButtons}
+                />
 
                 {/* Automatic Retry on Failure */}
                 <div className="p-3.5 bg-amber-50/70 rounded-2xl border border-amber-200/60 space-y-2">
@@ -2110,31 +2013,7 @@ const FlowEditorCanvas: React.FC = () => {
                         <CheckCheck className="w-3.5 h-3.5 text-sky-500" />
                       </div>
 
-                      {/* Quick-Reply Buttons in Message Bubble with Routing Badges */}
-                      {templateButtons.length > 0 && (
-                        <div className="border-t border-gray-100 divide-y divide-gray-100 bg-gray-50/50">
-                          {templateButtons.map((b, i) => (
-                            <div
-                              key={i}
-                              className="py-2 px-3 text-center text-xs font-semibold text-sky-600 flex items-center justify-between gap-1.5"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <MousePointerClick className="w-3.5 h-3.5 text-sky-500" />
-                                <span>{b.buttonText || `Button ${i + 1}`}</span>
-                              </div>
-                              {b.next ? (
-                                <span className="text-[9px] font-mono text-purple-700 bg-purple-100/80 px-1.5 py-0.5 rounded font-bold">
-                                  → {b.next}
-                                </span>
-                              ) : (
-                                <span className="text-[9px] text-gray-400 font-normal">
-                                  Port: btn_{i}
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      <TemplateStepButtons template={selectedMetaTemplate} routes={templateButtons} />
                     </div>
 
                     {/* Default Route Info Tag */}
