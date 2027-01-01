@@ -482,7 +482,7 @@ export const mediaApi = {
 
 // ==================== COMMERCE & PRODUCTS API ====================
 export const productsApi = {
-  list: (params?: { category?: string; availableOnly?: boolean; search?: string; limit?: number; offset?: number }) =>
+  list: (params?: { category?: string; isAvailable?: boolean; search?: string; limit?: number; offset?: number }) =>
     apiClient.get<{ products: Product[]; total: number }>('/products', params),
 
   getCategories: () =>
@@ -778,8 +778,9 @@ export const analyticsApi = {
   getSlaPerformance: (thresholdSeconds?: number) =>
     apiClient.get<SlaPerformanceMetrics>('/analytics/sla-performance', { threshold: thresholdSeconds }),
 
-  getTrafficHeatmap: () =>
-    apiClient.get<TrafficHeatmapCell[]>('/analytics/traffic-heatmap'),
+  /** `timezone` is an IANA name; the hours are counted in it. */
+  getTrafficHeatmap: (timezone?: string) =>
+    apiClient.get<TrafficHeatmapCell[]>('/analytics/traffic-heatmap', { timezone }),
 
   getConversionFunnel: () =>
     apiClient.get<FunnelStage[]>('/analytics/conversion-funnel'),

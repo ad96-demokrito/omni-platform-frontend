@@ -448,6 +448,13 @@ export const SupportTicketsPage: React.FC = () => {
                   <div
                     key={t.id}
                     onClick={() => handleSelectTicket(t.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" && e.key !== " ") return;
+                      e.preventDefault();
+                      handleSelectTicket(t.id);
+                    }}
                     className={`bg-white dark:bg-slate-900 border rounded-xl p-4 cursor-pointer transition-all hover:border-indigo-400 dark:hover:border-indigo-500/50 ${
                       isSelected
                         ? "border-indigo-600 dark:border-indigo-500 ring-2 ring-indigo-500/20 shadow-md bg-indigo-50/10"

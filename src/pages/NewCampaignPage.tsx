@@ -47,11 +47,13 @@ import {
 } from '../utils/template-message';
 import { replaceTemplate, startTemplateDraft } from '../utils/template-setup';
 import { cn } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 import { channelDisplayLabel, pickDefaultChannel } from '../utils/channel-label';
 
 export const NewCampaignPage: React.FC = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { canManage } = usePermissions();
 
   const [campaignType, setCampaignType] = useState<'flow' | 'broadcast' | 'drip'>('broadcast');
   const [name, setName] = useState('');
@@ -154,7 +156,7 @@ export const NewCampaignPage: React.FC = () => {
     setChannelTemplates((templates) => replaceTemplate(templates, template));
 
   const campaignAudience = toCampaignAudience(audience);
-  const audienceCount = useAudienceSummary(selectedChannelId, campaignAudience);
+  const audienceCount = useAudienceSummary(canManage ? selectedChannelId : '', campaignAudience);
   /** Contacts who opted out are skipped, so they do not count as recipients. */
   const recipientCount = audienceCount.summary ? audienceCount.summary.total - audienceCount.summary.optedOut : 0;
 
@@ -278,9 +280,9 @@ export const NewCampaignPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       {/* Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <Link to="/campaigns">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-200">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link to="/campaigns" className="shrink-0">
             <Button variant="outline" size="sm" icon={<ArrowLeft className="w-4 h-4" />}>
               Back
             </Button>
@@ -293,16 +295,24 @@ export const NewCampaignPage: React.FC = () => {
           </div>
         </div>
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={handleSubmit}
-          isLoading={isSubmitting}
-          icon={<Save className="w-4 h-4" />}
-        >
-          Create Campaign
-        </Button>
+        {canManage && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={handleSubmit}
+            isLoading={isSubmitting}
+            icon={<Save className="w-4 h-4" />}
+          >
+            Create Campaign
+          </Button>
+        )}
       </div>
+
+      {!canManage && (
+        <p role="status" className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+          Only owners and admins can create campaigns.
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Step 1: Campaign Execution Mode */}
@@ -314,10 +324,12 @@ export const NewCampaignPage: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Flow Automation Mode */}
-            <div
+            <button
+              type="button"
+              aria-pressed={campaignType === 'flow'}
               onClick={() => setCampaignType('flow')}
               className={cn(
-                'p-4 rounded-2xl border-2 cursor-pointer transition-all duration-150 space-y-2 relative',
+                'text-left p-4 rounded-2xl border-2 cursor-pointer transition-all duration-150 space-y-2 relative',
                 campaignType === 'flow'
                   ? 'border-emerald-600 bg-emerald-50/50 shadow-sm ring-2 ring-emerald-500/20'
                   : 'border-gray-200 hover:border-gray-300'
@@ -335,13 +347,15 @@ export const NewCampaignPage: React.FC = () => {
               <p className="text-xs text-gray-500 leading-relaxed">
                 Run an interactive visual flow with WhatsApp template buttons, auto-retries, wait nodes, and branching.
               </p>
-            </div>
+            </button>
 
             {/* Instant Broadcast (Template or Text) */}
-            <div
+            <button
+              type="button"
+              aria-pressed={campaignType === 'broadcast'}
               onClick={() => setCampaignType('broadcast')}
               className={cn(
-                'p-4 rounded-2xl border-2 cursor-pointer transition-all duration-150 space-y-2',
+                'text-left p-4 rounded-2xl border-2 cursor-pointer transition-all duration-150 space-y-2',
                 campaignType === 'broadcast'
                   ? 'border-blue-600 bg-blue-50/50 shadow-sm ring-2 ring-blue-500/20'
                   : 'border-gray-200 hover:border-gray-300'
@@ -357,13 +371,15 @@ export const NewCampaignPage: React.FC = () => {
               <p className="text-xs text-gray-500 leading-relaxed">
                 Broadcast an approved WhatsApp HSM template with media or a direct message to targeted contacts.
               </p>
-            </div>
+            </button>
 
             {/* Drip Sequence */}
-            <div
+            <button
+              type="button"
+              aria-pressed={campaignType === 'drip'}
               onClick={() => setCampaignType('drip')}
               className={cn(
-                'p-4 rounded-2xl border-2 cursor-pointer transition-all duration-150 space-y-2',
+                'text-left p-4 rounded-2xl border-2 cursor-pointer transition-all duration-150 space-y-2',
                 campaignType === 'drip'
                   ? 'border-purple-600 bg-purple-50/50 shadow-sm ring-2 ring-purple-500/20'
                   : 'border-gray-200 hover:border-gray-300'
@@ -379,7 +395,7 @@ export const NewCampaignPage: React.FC = () => {
               <p className="text-xs text-gray-500 leading-relaxed">
                 Send a timed sequence of follow-up messages spaced across hours or days.
               </p>
-            </div>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
@@ -396,6 +412,7 @@ export const NewCampaignPage: React.FC = () => {
                 Target Channel
               </label>
               <select
+                aria-label="Target channel"
                 value={selectedChannelId}
                 onChange={(e) => setSelectedChannelId(e.target.value)}
                 className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white"
@@ -454,9 +471,10 @@ export const NewCampaignPage: React.FC = () => {
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Choose Published Flow Automation
+                  Choose Flow Automation
                 </label>
                 <select
+                  aria-label="Flow automation"
                   value={selectedFlowId}
                   onChange={(e) => setSelectedFlowId(e.target.value)}
                   className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm bg-white font-medium"
@@ -802,22 +820,24 @@ export const NewCampaignPage: React.FC = () => {
             <div />
           )}
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Link to="/campaigns">
               <Button variant="outline" type="button">
                 Cancel
               </Button>
             </Link>
-            <Button
-              variant="primary"
-              type="submit"
-              isLoading={isSubmitting}
-              icon={<Save className="w-4 h-4" />}
-            >
-              {tierCapacity.isExceeded
-                ? `Create Campaign (${recipientCount} Recipients - Exceeds Tier)`
-                : `Create & Prepare Campaign (${recipientCount} Recipients)`}
-            </Button>
+            {canManage && (
+              <Button
+                variant="primary"
+                type="submit"
+                isLoading={isSubmitting}
+                icon={<Save className="w-4 h-4" />}
+              >
+                {tierCapacity.isExceeded
+                  ? `Create Campaign (${recipientCount} Recipients - Exceeds Tier)`
+                  : `Create & Prepare Campaign (${recipientCount} Recipients)`}
+              </Button>
+            )}
           </div>
         </div>
       </form>

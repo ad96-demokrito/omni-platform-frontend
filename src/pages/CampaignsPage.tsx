@@ -19,7 +19,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { campaignsApi } from '../api';
-import type { Campaign, DripStep } from '../types';
+import type { Campaign, CampaignStatus, DripStep } from '../types';
 import { useToast } from '../context/ToastContext';
 import { useDialog } from '../context/DialogContext';
 import { Card } from '../components/common/Card';
@@ -27,16 +27,30 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 import { describeCampaignLaunch, describeDripStep } from '../utils/campaign-send';
+
+const STATUS_FILTERS: Array<'all' | CampaignStatus> = [
+  'all',
+  'draft',
+  'sending',
+  'paused',
+  'completed',
+  'partially_failed',
+  'failed',
+  'cancelled',
+];
+const FINISHED_STATUSES: CampaignStatus[] = ['completed', 'partially_failed', 'failed'];
 
 export const CampaignsPage: React.FC = () => {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filterType, setFilterType] = useState<'all' | 'flow' | 'broadcast' | 'drip'>('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'draft' | 'sending' | 'paused' | 'completed'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | CampaignStatus>('all');
   const [sendingId, setSendingId] = useState<string | null>(null);
 
   const { showToast } = useToast();
+  const { canManage } = usePermissions();
   const { confirm } = useDialog();
 
   const loadCampaigns = async () => {
@@ -107,7 +121,7 @@ export const CampaignsPage: React.FC = () => {
 
   const draftCount = campaigns.filter((c) => c.status === 'draft').length;
   const sendingCount = campaigns.filter((c) => c.status === 'sending').length;
-  const completedCount = campaigns.filter((c) => c.status === 'completed').length;
+  const finishedCount = campaigns.filter((c) => FINISHED_STATUSES.includes(c.status)).length;
 
   return (
     <div className="space-y-6">
@@ -120,11 +134,13 @@ export const CampaignsPage: React.FC = () => {
           </p>
         </div>
 
-        <Link to="/campaigns/new">
-          <Button variant="primary" size="sm" icon={<Plus className="w-4 h-4" />}>
-            Create Campaign
-          </Button>
-        </Link>
+        {canManage && (
+          <Link to="/campaigns/new">
+            <Button variant="primary" size="sm" icon={<Plus className="w-4 h-4" />}>
+              Create Campaign
+            </Button>
+          </Link>
+        )}
       </div>
 
       {/* Stats Cards */}
@@ -155,8 +171,8 @@ export const CampaignsPage: React.FC = () => {
               <CheckCircle2 className="w-5 h-5 text-white" />
             </div>
           </div>
-          <p className="text-2xl font-bold">{completedCount}</p>
-          <p className="text-xs text-emerald-100 mt-0.5">Completed Executions</p>
+          <p className="text-2xl font-bold">{finishedCount}</p>
+          <p className="text-xs text-emerald-100 mt-0.5">Finished Campaigns</p>
         </Card>
       </div>
 
@@ -181,9 +197,9 @@ export const CampaignsPage: React.FC = () => {
             ))}
           </div>
 
-          <div className="flex items-center gap-2 sm:ml-auto">
+          <div className="flex items-center gap-2 flex-wrap sm:ml-auto">
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Status:</span>
-            {(['all', 'draft', 'sending', 'paused', 'completed'] as const).map((status) => (
+            {STATUS_FILTERS.map((status) => (
               <button
                 key={status}
                 onClick={() => setFilterStatus(status)}
@@ -194,7 +210,7 @@ export const CampaignsPage: React.FC = () => {
                     : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                 )}
               >
-                {status}
+                {status.replace('_', ' ')}
               </button>
             ))}
           </div>
@@ -240,8 +256,8 @@ export const CampaignsPage: React.FC = () => {
             return (
               <Card key={campaign.id} hover className="p-5 space-y-4">
                 {/* Campaign Header */}
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start gap-4 flex-1">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="flex items-start gap-4 flex-1 min-w-0">
                     <div
                       className={cn(
                         'w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-xs',
@@ -347,7 +363,7 @@ export const CampaignsPage: React.FC = () => {
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex items-center gap-2 ml-4">
+                  <div className="flex items-center gap-2 sm:ml-4">
                     <Link to={`/campaigns/${campaign.id}`}>
                       <Button
                         variant="outline"
@@ -357,7 +373,7 @@ export const CampaignsPage: React.FC = () => {
                         Analytics
                       </Button>
                     </Link>
-                    {campaign.status === 'draft' && (
+                    {canManage && campaign.status === 'draft' && (
                       <Button
                         variant="primary"
                         size="sm"
@@ -368,13 +384,15 @@ export const CampaignsPage: React.FC = () => {
                         {campaign.type === 'drip' ? 'Start Drip' : 'Send Now'}
                       </Button>
                     )}
-                    <button
-                      onClick={() => handleDeleteCampaign(campaign.id)}
-                      className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                      title="Delete Campaign"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canManage && (
+                      <button
+                        onClick={() => handleDeleteCampaign(campaign.id)}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        title="Delete Campaign"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

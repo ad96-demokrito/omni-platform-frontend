@@ -26,6 +26,8 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { formatMoney } from '../utils/money';
+import { usePermissions } from '../hooks/usePermissions';
 
 export const ProductsPage: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
@@ -47,7 +49,7 @@ export const ProductsPage: React.FC = () => {
     currency: 'INR',
     category: '',
     images: '',
-    inventoryQuantity: '100',
+    stockQuantity: '',
     isAvailable: true,
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -60,6 +62,7 @@ export const ProductsPage: React.FC = () => {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   const { showToast } = useToast();
+  const { canWork } = usePermissions();
 
   const loadData = async () => {
     setIsLoading(true);
@@ -68,7 +71,7 @@ export const ProductsPage: React.FC = () => {
         productsApi.list({
           search: searchQuery || undefined,
           category: selectedCategory !== 'all' ? selectedCategory : undefined,
-          availableOnly: availableOnly || undefined,
+          isAvailable: availableOnly || undefined,
         }),
         productsApi.getCategories().catch(() => ({ categories: [] })),
       ]);
@@ -96,11 +99,11 @@ export const ProductsPage: React.FC = () => {
       name: '',
       sku: `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
       description: '',
-      price: '499',
+      price: '',
       currency: 'INR',
-      category: categories[0] || 'General',
+      category: '',
       images: '',
-      inventoryQuantity: '50',
+      stockQuantity: '',
       isAvailable: true,
     });
     setIsModalOpen(true);
@@ -116,7 +119,7 @@ export const ProductsPage: React.FC = () => {
       currency: product.currency || 'INR',
       category: product.category || '',
       images: (product.images || []).join('\n'),
-      inventoryQuantity: String(product.inventoryQuantity ?? product.inventory_quantity ?? 0),
+      stockQuantity: String(product.stockQuantity ?? product.stock_quantity ?? 0),
       isAvailable: product.isAvailable ?? product.is_available ?? true,
     });
     setIsModalOpen(true);
@@ -148,7 +151,7 @@ export const ProductsPage: React.FC = () => {
       currency: formData.currency.trim().toUpperCase() || 'INR',
       category: formData.category.trim() || null,
       images: parsedImages,
-      inventoryQuantity: parseInt(formData.inventoryQuantity, 10) || 0,
+      stockQuantity: Math.max(0, parseInt(formData.stockQuantity, 10) || 0),
       isAvailable: formData.isAvailable,
     };
 
@@ -225,14 +228,16 @@ export const ProductsPage: React.FC = () => {
           >
             Refresh
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={openAddModal}
-            icon={<Plus className="w-4 h-4" />}
-          >
-            Add Product
-          </Button>
+          {canWork && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={openAddModal}
+              icon={<Plus className="w-4 h-4" />}
+            >
+              Add Product
+            </Button>
+          )}
         </div>
       </div>
 
@@ -257,6 +262,7 @@ export const ProductsPage: React.FC = () => {
               <Layers className="w-4 h-4 text-gray-400 shrink-0" />
               <select
                 value={selectedCategory}
+                aria-label="Category"
                 onChange={(e) => setSelectedCategory(e.target.value)}
                 className="text-xs bg-gray-50 border border-gray-200 text-gray-700 px-3 py-2 rounded-xl focus:bg-white focus:ring-1 focus:ring-primary-500 cursor-pointer"
               >
@@ -278,7 +284,7 @@ export const ProductsPage: React.FC = () => {
               onChange={(e) => setAvailableOnly(e.target.checked)}
               className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
             />
-            <span>In Stock / Available Only</span>
+            <span>Available only</span>
           </label>
         </div>
       </Card>
@@ -295,15 +301,17 @@ export const ProductsPage: React.FC = () => {
           <p className="text-xs text-gray-500 max-w-sm mx-auto">
             Get started by adding your first product to enable WhatsApp catalog ordering and payment links.
           </p>
-          <Button variant="primary" size="sm" onClick={openAddModal} icon={<Plus className="w-4 h-4" />}>
-            Create Product
-          </Button>
+          {canWork && (
+            <Button variant="primary" size="sm" onClick={openAddModal} icon={<Plus className="w-4 h-4" />}>
+              Create Product
+            </Button>
+          )}
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[calc(100vh-20rem)] overflow-y-auto pr-1">
           {products.map((product) => {
             const isAvail = product.isAvailable ?? product.is_available ?? true;
-            const stockQty = product.inventoryQuantity ?? product.inventory_quantity ?? 0;
+            const stockQty = product.stockQuantity ?? product.stock_quantity ?? 0;
             const firstImage = product.images && product.images.length > 0 ? product.images[0] : null;
 
             return (
@@ -333,7 +341,7 @@ export const ProductsPage: React.FC = () => {
                         size="sm"
                         className="shadow-xs backdrop-blur-xs bg-white/90"
                       >
-                        {isAvail ? 'In Stock' : 'Out of Stock'}
+                        {isAvail ? 'Available' : 'Unavailable'}
                       </Badge>
                       {product.category && (
                         <Badge variant="purple" size="sm" className="shadow-xs backdrop-blur-xs bg-white/90">
@@ -356,7 +364,7 @@ export const ProductsPage: React.FC = () => {
                         {product.name}
                       </h3>
                       <p className="text-sm font-extrabold text-primary-700 whitespace-nowrap">
-                        {product.currency} {product.price?.toLocaleString()}
+                        {formatMoney(product.price, product.currency)}
                       </p>
                     </div>
 
@@ -377,7 +385,12 @@ export const ProductsPage: React.FC = () => {
                 </div>
 
                 {/* Card Actions */}
-                <div className="px-4 py-3 bg-gray-50/60 border-t border-gray-100 flex items-center justify-between gap-2">
+                <div
+                  className={cn(
+                    'px-4 py-3 bg-gray-50/60 border-t border-gray-100 flex items-center justify-between gap-2',
+                    !canWork && 'hidden'
+                  )}
+                >
                   <button
                     onClick={() => toggleAvailability(product)}
                     className={cn(
@@ -388,7 +401,7 @@ export const ProductsPage: React.FC = () => {
                     )}
                   >
                     {isAvail ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                    <span>{isAvail ? 'Mark Out of Stock' : 'Mark Available'}</span>
+                    <span>{isAvail ? 'Mark Unavailable' : 'Mark Available'}</span>
                   </button>
 
                   <div className="flex items-center gap-1">
@@ -456,6 +469,7 @@ export const ProductsPage: React.FC = () => {
               <label className="block text-xs font-semibold text-gray-700 mb-1.5">Currency</label>
               <select
                 value={formData.currency}
+                aria-label="Currency"
                 onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
                 className="w-full px-3 py-2 text-xs rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:ring-1 focus:ring-primary-500"
               >
@@ -469,9 +483,10 @@ export const ProductsPage: React.FC = () => {
             <Input
               label="Inventory Quantity"
               type="number"
+              min="0"
               placeholder="100"
-              value={formData.inventoryQuantity}
-              onChange={(e) => setFormData({ ...formData, inventoryQuantity: e.target.value })}
+              value={formData.stockQuantity}
+              onChange={(e) => setFormData({ ...formData, stockQuantity: e.target.value })}
             />
           </div>
 

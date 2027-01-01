@@ -70,7 +70,7 @@ import { Input } from '../components/common/Input';
 import { Modal } from '../components/common/Modal';
 import { Tabs, Spinner } from '../components/common/Tabs';
 import { formatRelativeTime, getUserInitials } from '../lib/utils';
-import { formatLimit, formatMoney, previewTax, yearlySavingsPercent } from '../utils/money';
+import { formatLimit, repeatsPlanLimit, formatMoney, previewTax, yearlySavingsPercent } from '../utils/money';
 
 export const SettingsPage: React.FC = () => {
   const { user, updateProfile, refreshProfile } = useAuth();
@@ -777,13 +777,15 @@ export const SettingsPage: React.FC = () => {
             {/* Form 1: Display Name */}
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <UserIcon className="w-4 h-4 text-primary-600" />
-                  Personal Information
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Update your public display name shown in conversations, flow activity, and team logs.
-                </CardDescription>
+                <div>
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <UserIcon className="w-4 h-4 text-primary-600" />
+                    Personal Information
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Update your public display name shown in conversations, flow activity, and team logs.
+                  </CardDescription>
+                </div>
               </CardHeader>
               <form onSubmit={handleUpdateName} className="p-6 pt-0 space-y-4">
                 <div>
@@ -792,6 +794,7 @@ export const SettingsPage: React.FC = () => {
                   </label>
                   <input
                     type="email"
+                    aria-label="Account Email Address"
                     value={user?.email || ''}
                     disabled
                     className="w-full px-3.5 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl text-gray-500 cursor-not-allowed"
@@ -830,13 +833,15 @@ export const SettingsPage: React.FC = () => {
             {/* Form 2: Change Password */}
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-primary-600" />
-                  Password & Security
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Change your account login password to maintain strong account protection.
-                </CardDescription>
+                <div>
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-primary-600" />
+                    Password & Security
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Change your account login password to maintain strong account protection.
+                  </CardDescription>
+                </div>
               </CardHeader>
               <form onSubmit={handleChangePassword} className="p-6 pt-0 space-y-3">
                 <div>
@@ -897,13 +902,15 @@ export const SettingsPage: React.FC = () => {
           {/* Workspace UUID & Resource Pointers */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-primary-600" />
-                Workspace Identifiers & API Integration Metadata
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Use these unique identifier UUIDs when configuring webhooks, API requests, and third-party integrations.
-              </CardDescription>
+              <div>
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-primary-600" />
+                  Workspace Identifiers & API Integration Metadata
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Use these unique identifier UUIDs when configuring webhooks, API requests, and third-party integrations.
+                </CardDescription>
+              </div>
             </CardHeader>
             <div className="p-6 pt-0">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1420,7 +1427,7 @@ export const SettingsPage: React.FC = () => {
                                   <span>{label}</span>
                                 </div>
                               ))}
-                            {plan.features.map((f, idx) => (
+                            {plan.features.filter((feature) => !repeatsPlanLimit(feature)).map((f, idx) => (
                               <div key={idx} className="flex items-center gap-2 text-gray-600">
                                 <Sparkles className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                                 <span>{f}</span>

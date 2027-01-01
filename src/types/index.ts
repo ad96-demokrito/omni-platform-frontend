@@ -1025,8 +1025,8 @@ export interface Product {
   category?: string | null;
   isAvailable?: boolean;
   is_available?: boolean;
-  inventoryQuantity?: number;
-  inventory_quantity?: number;
+  stockQuantity?: number;
+  stock_quantity?: number;
   metadata?: Record<string, any>;
   createdAt?: string;
   created_at?: string;
@@ -1090,6 +1090,9 @@ export interface OrderStats {
   paidOrders: number;
   completedOrders: number;
   cancelledOrders: number;
+  /** Counts an order once, also when it is both paid and completed. */
+  paidOrFulfilledOrders: number;
+  revenueByCurrency: { currency: string; amount: number }[];
 }
 
 export interface PaymentTransaction {
@@ -1623,6 +1626,7 @@ export interface SlaPerformanceMetrics {
   avgResolutionSeconds: number;
   slaBreachCount: number;
   slaComplianceRate: number;
+  respondedCount: number;
   totalResolvedCount: number;
   agentScorecard: AgentScorecardEntry[];
 }

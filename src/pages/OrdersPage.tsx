@@ -27,6 +27,19 @@ import { Button } from '../components/common/Button';
 import { Modal } from '../components/common/Modal';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { useAuth } from '../context/AuthContext';
+import { formatMoney } from '../utils/money';
+import { usePermissions } from '../hooks/usePermissions';
+
+const ORDER_STATUSES: OrderStatus[] = [
+  'pending',
+  'paid',
+  'processing',
+  'shipped',
+  'completed',
+  'cancelled',
+  'refunded',
+];
 
 export const OrdersPage: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -50,6 +63,8 @@ export const OrdersPage: React.FC = () => {
   const [manualRef, setManualRef] = useState('');
 
   const { showToast } = useToast();
+  const { canWork } = usePermissions();
+  const workspaceCurrency = useAuth().user?.currency || 'USD';
 
   const loadData = async () => {
     setIsLoading(true);
@@ -241,7 +256,13 @@ export const OrdersPage: React.FC = () => {
             </div>
             <div>
               <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Total Revenue</p>
-              <h3 className="text-lg font-bold text-emerald-700">₹{(stats.totalRevenue ?? 0).toLocaleString()}</h3>
+              {/* One line per currency: amounts in different currencies cannot be added up */}
+              {(stats.revenueByCurrency.length > 0
+                ? stats.revenueByCurrency
+                : [{ currency: workspaceCurrency, amount: 0 }]
+              ).map(({ currency, amount }) => (
+                <h3 key={currency} className="text-lg font-bold text-emerald-700">{formatMoney(amount, currency)}</h3>
+              ))}
             </div>
           </Card>
 
@@ -251,7 +272,7 @@ export const OrdersPage: React.FC = () => {
             </div>
             <div>
               <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Pending Orders</p>
-              <h3 className="text-lg font-bold text-amber-700">{stats.pendingOrders ?? (stats as any).pendingCount ?? 0}</h3>
+              <h3 className="text-lg font-bold text-amber-700">{stats.pendingOrders}</h3>
             </div>
           </Card>
 
@@ -262,7 +283,7 @@ export const OrdersPage: React.FC = () => {
             <div>
               <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Paid / Fulfilled</p>
               <h3 className="text-lg font-bold text-purple-700">
-                {(stats.paidOrders ?? (stats as any).paidCount ?? 0) + (stats.completedOrders ?? (stats as any).completedCount ?? 0)}
+                {stats.paidOrFulfilledOrders}
               </h3>
             </div>
           </Card>
@@ -290,6 +311,7 @@ export const OrdersPage: React.FC = () => {
               <span className="text-xs text-gray-500 font-medium">Status:</span>
               <select
                 value={statusFilter}
+                aria-label="Filter by order status"
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="text-xs bg-gray-50 border border-gray-200 text-gray-700 px-3 py-2 rounded-xl focus:bg-white focus:ring-1 focus:ring-emerald-500 cursor-pointer"
               >
@@ -309,6 +331,7 @@ export const OrdersPage: React.FC = () => {
               <span className="text-xs text-gray-500 font-medium">Payment:</span>
               <select
                 value={paymentStatusFilter}
+                aria-label="Filter by payment status"
                 onChange={(e) => setPaymentStatusFilter(e.target.value)}
                 className="text-xs bg-gray-50 border border-gray-200 text-gray-700 px-3 py-2 rounded-xl focus:bg-white focus:ring-1 focus:ring-emerald-500 cursor-pointer"
               >
@@ -393,7 +416,7 @@ export const OrdersPage: React.FC = () => {
 
                       <td className="py-3 px-4">
                         <span className="font-bold text-gray-900">
-                          {order.currency} {totalAmt.toLocaleString()}
+                          {formatMoney(totalAmt, order.currency)}
                         </span>
                       </td>
 
@@ -460,16 +483,17 @@ export const OrdersPage: React.FC = () => {
                   </Badge>
                   <select
                     value={selectedOrder.status}
+                    aria-label="Order status"
+                    disabled={!canWork}
                     onChange={(e) => handleUpdateStatus(selectedOrder.id, e.target.value as OrderStatus)}
                     className="text-xs bg-white border border-gray-300 rounded-lg px-2 py-1 font-medium text-gray-700 focus:ring-1 focus:ring-emerald-500"
                   >
-                    <option value="pending">Mark Pending</option>
-                    <option value="paid">Mark Paid</option>
-                    <option value="processing">Mark Processing</option>
-                    <option value="shipped">Mark Shipped</option>
-                    <option value="completed">Mark Completed</option>
-                    <option value="cancelled">Mark Cancelled</option>
-                    <option value="refunded">Mark Refunded</option>
+                    {ORDER_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {status === selectedOrder.status ? '' : 'Mark '}
+                        {status[0].toUpperCase() + status.slice(1)}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -479,7 +503,7 @@ export const OrdersPage: React.FC = () => {
                   Total Payable
                 </span>
                 <span className="text-lg font-extrabold text-emerald-700">
-                  {selectedOrder.currency} {(selectedOrder.totalAmount ?? selectedOrder.total_amount ?? 0).toLocaleString()}
+                  {formatMoney(selectedOrder.totalAmount ?? selectedOrder.total_amount ?? 0, selectedOrder.currency)}
                 </span>
               </div>
             </div>
@@ -513,12 +537,12 @@ export const OrdersPage: React.FC = () => {
                       <div>
                         <p className="font-bold text-gray-900">{item.name}</p>
                         <p className="text-[11px] text-gray-500 font-mono">
-                          SKU: {item.sku} &bull; Qty: {item.quantity} &times; {selectedOrder.currency} {(item.unitPrice ?? item.unit_price ?? 0).toLocaleString()}
+                          SKU: {item.sku} &bull; Qty: {item.quantity} &times; {formatMoney(item.unitPrice ?? item.unit_price ?? 0, selectedOrder.currency)}
                         </p>
                       </div>
                     </div>
                     <span className="font-bold text-gray-900">
-                      {selectedOrder.currency} {item.total?.toLocaleString() || ((item.unitPrice ?? item.unit_price ?? 0) * item.quantity).toLocaleString()}
+                      {formatMoney(item.total ?? (item.unitPrice ?? item.unit_price ?? 0) * item.quantity, selectedOrder.currency)}
                     </span>
                   </div>
                 ))}
@@ -564,10 +588,13 @@ export const OrdersPage: React.FC = () => {
                     </a>
                   </div>
                 </div>
+              ) : !canWork ? (
+                <p className="text-xs text-gray-500">No payment link yet.</p>
               ) : (
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
                   <select
                     value={paymentGatewayChoice}
+                    aria-label="Payment gateway"
                     onChange={(e) => setPaymentGatewayChoice(e.target.value as 'razorpay' | 'stripe')}
                     className="text-xs bg-white border border-emerald-200 text-emerald-900 px-3 py-1.5 rounded-xl font-medium focus:ring-1 focus:ring-emerald-500"
                   >
@@ -582,13 +609,13 @@ export const OrdersPage: React.FC = () => {
                     onClick={handleGeneratePaymentLink}
                     icon={<ArrowUpRight className="w-4 h-4" />}
                   >
-                    Generate & Send Link
+                    Generate Link
                   </Button>
                 </div>
               )}
 
               {/* Manual Payment Option */}
-              {selectedOrder.status !== 'paid' && selectedOrder.status !== 'completed' && (
+              {canWork && selectedOrder.status !== 'paid' && selectedOrder.status !== 'completed' && (
                 <div className="pt-3 border-t border-emerald-200/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"

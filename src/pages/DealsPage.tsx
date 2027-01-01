@@ -26,6 +26,7 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 
 const STAGES = ['Lead', 'Qualified', 'Proposal', 'Negotiation', 'Won', 'Lost'] as const;
 type Stage = (typeof STAGES)[number];
@@ -49,7 +50,7 @@ export const DealsPage: React.FC = () => {
   // Add Deal Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newDealTitle, setNewDealTitle] = useState('');
-  const [newDealValue, setNewDealValue] = useState('10000');
+  const [newDealValue, setNewDealValue] = useState('');
   const [newDealStage, setNewDealStage] = useState<Stage>('Lead');
   const [newDealContactId, setNewDealContactId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,6 +65,7 @@ export const DealsPage: React.FC = () => {
 
   const { formatDealValue, dealValueField } = useDealMoney();
   const { showToast } = useToast();
+  const { canWork } = usePermissions();
   const { confirm } = useDialog();
 
   const loadDeals = async () => {
@@ -103,7 +105,7 @@ export const DealsPage: React.FC = () => {
       setDeals((prev) => [...prev, deal]);
       setIsAddModalOpen(false);
       setNewDealTitle('');
-      setNewDealValue('10000');
+      setNewDealValue('');
       setNewDealStage('Lead');
       setNewDealContactId('');
       showToast('Deal created successfully!', 'success');
@@ -207,14 +209,16 @@ export const DealsPage: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => setIsAddModalOpen(true)}
-          icon={<Plus className="w-4 h-4" />}
-        >
-          Add Deal
-        </Button>
+        {canWork && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setIsAddModalOpen(true)}
+            icon={<Plus className="w-4 h-4" />}
+          >
+            Add Deal
+          </Button>
+        )}
       </div>
 
       {/* Pipeline Summary Cards */}
@@ -324,7 +328,12 @@ export const DealsPage: React.FC = () => {
                             {/* Deal Header */}
                             <div className="flex items-start justify-between">
                               <h4 className="text-xs font-bold text-gray-900 leading-snug flex-1">{deal.title}</h4>
-                              <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
+                              <div
+                                className={cn(
+                                  'flex gap-1 transition-opacity lg:opacity-0 group-hover:opacity-100 focus-within:opacity-100',
+                                  !canWork && 'hidden'
+                                )}
+                              >
                                 <button
                                   onClick={() => openEditModal(deal)}
                                   className="p-1 rounded text-gray-400 hover:text-primary-600 hover:bg-primary-50"
@@ -365,11 +374,13 @@ export const DealsPage: React.FC = () => {
                               <select
                                 value={deal.stage}
                                 onChange={(e) => handleMoveDeal(deal.id, e.target.value as Stage)}
+                                aria-label={`Stage of ${deal.title}`}
+                                disabled={!canWork}
                                 className="w-full text-[11px] font-semibold text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 cursor-pointer hover:bg-gray-100 transition-colors"
                               >
                                 {STAGES.map((s) => (
                                   <option key={s} value={s}>
-                                    Move to {s}
+                                    {s === deal.stage ? s : `Move to ${s}`}
                                   </option>
                                 ))}
                               </select>
@@ -422,6 +433,7 @@ export const DealsPage: React.FC = () => {
             </label>
             <select
               value={newDealContactId}
+              aria-label="Associated contact"
               onChange={(e) => setNewDealContactId(e.target.value)}
               className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white"
               required
@@ -439,6 +451,7 @@ export const DealsPage: React.FC = () => {
             <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">Initial Stage</label>
             <select
               value={newDealStage}
+              aria-label="Initial stage"
               onChange={(e) => setNewDealStage(e.target.value as Stage)}
               className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white"
             >
@@ -490,6 +503,7 @@ export const DealsPage: React.FC = () => {
               <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">Stage</label>
               <select
                 value={editDealStage}
+                aria-label="Stage"
                 onChange={(e) => setEditDealStage(e.target.value as Stage)}
                 className="w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm bg-white"
               >

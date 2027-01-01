@@ -27,6 +27,7 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 
 export const FlowsPage: React.FC = () => {
   const [flows, setFlows] = useState<Flow[]>([]);
@@ -40,6 +41,7 @@ export const FlowsPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const { showToast } = useToast();
+  const { canManage } = usePermissions();
   const navigate = useNavigate();
 
   const loadFlows = async () => {
@@ -151,7 +153,7 @@ export const FlowsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className={canManage ? 'flex flex-wrap items-center gap-2' : 'hidden'}>
           <Button
             variant="outline"
             size="sm"
@@ -190,15 +192,17 @@ export const FlowsPage: React.FC = () => {
               </p>
             </div>
           </div>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => handleOpenCreateModal()}
-            className="shrink-0"
-            icon={<Layers className="w-4 h-4" />}
-          >
-            Explore Templates
-          </Button>
+          {canManage && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => handleOpenCreateModal()}
+              className="shrink-0"
+              icon={<Layers className="w-4 h-4" />}
+            >
+              Explore Templates
+            </Button>
+          )}
         </div>
       </div>
 
@@ -212,7 +216,7 @@ export const FlowsPage: React.FC = () => {
               <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1 mb-6">
                 Create a conversational flow to automatically greet customers, ask qualification questions, or hand off to human agents.
               </p>
-              <div className="flex items-center justify-center gap-3">
+              <div className={canManage ? 'flex items-center justify-center gap-3' : 'hidden'}>
                 <Button
                   variant="outline"
                   size="md"
@@ -278,18 +282,20 @@ export const FlowsPage: React.FC = () => {
                     <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                   </Button>
                 </Link>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setFlowToDelete(flow);
-                  }}
-                  className="p-2 rounded-xl text-gray-400 hover:text-red-600 hover:bg-red-50 border border-gray-200 hover:border-red-200 transition-colors"
-                  title="Delete Flow"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setFlowToDelete(flow);
+                    }}
+                    className="p-2 rounded-xl text-gray-400 hover:text-red-600 hover:bg-red-50 border border-gray-200 hover:border-red-200 transition-colors"
+                    title="Delete Flow"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </Card>
           ))

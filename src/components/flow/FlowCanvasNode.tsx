@@ -24,6 +24,7 @@ import {
 import type { FlowNode } from '../../types';
 import { Badge } from '../common/Badge';
 import { cn } from '../../lib/utils';
+import { usePermissions } from '../../hooks/usePermissions';
 
 export interface FlowNodeData {
   node: FlowNode;
@@ -36,6 +37,7 @@ export interface FlowNodeData {
 }
 
 export const FlowCanvasNode: React.FC<NodeProps<FlowNodeData>> = memo(({ data, selected }) => {
+  const { canManage } = usePermissions();
   const { node, isEntry, onEdit, onDelete, onSetEntry, changeBadge } = data;
 
   const getNodeIcon = () => {
@@ -149,7 +151,7 @@ export const FlowCanvasNode: React.FC<NodeProps<FlowNodeData>> = memo(({ data, s
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {!isEntry && onSetEntry && (
+          {canManage && !isEntry && onSetEntry && (
             <button
               type="button"
               onClick={(e) => {
@@ -169,21 +171,23 @@ export const FlowCanvasNode: React.FC<NodeProps<FlowNodeData>> = memo(({ data, s
               onEdit(node);
             }}
             className="p-1 rounded-md text-gray-500 hover:text-gray-800 hover:bg-white transition-colors"
-            title="Edit Node"
+            title={canManage ? 'Edit Node' : 'View Node'}
           >
             <Edit2 className="w-3.5 h-3.5" />
           </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(node.id);
-            }}
-            className="p-1 rounded-md text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-            title="Delete Node"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(node.id);
+              }}
+              className="p-1 rounded-md text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+              title="Delete Node"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

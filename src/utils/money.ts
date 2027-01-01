@@ -46,6 +46,11 @@ export function formatLimit(value: number): string {
   return value < 0 ? 'Unlimited' : value.toLocaleString();
 }
 
+/** Free-text plan features such as "1 Active Channel" repeat a limit the plan card already lists. */
+export function repeatsPlanLimit(feature: string): boolean {
+  return /^(up to )?([\d,.]+[km]?|unlimited)\+? .*\b(channels?|contacts?|messages?|ai (copilot )?quer(y|ies))\b/i.test(feature.trim());
+}
+
 /** Percentage saved by paying yearly instead of 12 monthly payments; 0 when there is no saving. */
 export function yearlySavingsPercent(monthly: number, yearly: number): number {
   if (monthly <= 0 || yearly <= 0) return 0;

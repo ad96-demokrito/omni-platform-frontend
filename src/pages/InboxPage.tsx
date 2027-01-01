@@ -78,6 +78,7 @@ import { HandoffBanner } from '../components/inbox/HandoffBanner';
 import { useAuth } from '../context/AuthContext';
 import { Input } from '../components/common/Input';
 import { formatDateTime, formatRelativeTime, cn } from '../lib/utils';
+import { formatMoney } from '../utils/money';
 import { WhatsAppTemplateCard } from '../components/chat/WhatsAppTemplateCard';
 import { WhatsAppText } from '../components/common/WhatsAppText';
 import { registerChannelTemplates } from '../utils/whatsapp-templates';
@@ -220,7 +221,7 @@ export const InboxPage: React.FC = () => {
   // Modals
   const [isDealModalOpen, setIsDealModalOpen] = useState(false);
   const [newDealTitle, setNewDealTitle] = useState('');
-  const [newDealValue, setNewDealValue] = useState('10000'); // smallest currency unit
+  const [newDealValue, setNewDealValue] = useState(''); // smallest currency unit
   const { formatDealValue, dealValueField } = useDealMoney();
   const [newDealStage, setNewDealStage] = useState('Lead');
   const [isResumingBot, setIsResumingBot] = useState(false);
@@ -418,6 +419,8 @@ export const InboxPage: React.FC = () => {
           conversationsRef.current.find((c) => c.id === selectedConvId) ??
           (await conversationsApi.get(selectedConvId));
         if (cancelled) return;
+        // A linked chat can be outside the current filter (agents start on Mine), so the list never sets it
+        setActiveConversation((open) => (open?.id === selectedConvId ? open : currentConv));
         if (currentConv?.contactId) {
           // Look the contact up by its number: the plain list only holds the newest 100 contacts,
           // so an older contact (or a new one on a busy account) would never be found.
@@ -1263,13 +1266,13 @@ export const InboxPage: React.FC = () => {
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-gray-500">{ord.items?.length || 0} items</span>
                         <span className="font-bold text-emerald-700">
-                          {ord.currency} {(ord.totalAmount ?? ord.total_amount ?? 0).toLocaleString()}
+                          {formatMoney(ord.totalAmount ?? ord.total_amount ?? 0, ord.currency)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between pt-0.5 text-[10px] text-gray-400">
                         <span>
                           Payment:{' '}
-                          <strong className={(ord.paymentStatus || ord.payment_status) === 'paid' ? 'text-emerald-600' : 'text-amber-600'}>
+                          <strong className={(ord.paymentStatus || ord.payment_status) === 'captured' ? 'text-emerald-600' : 'text-amber-600'}>
                             {ord.paymentStatus || ord.payment_status}
                           </strong>
                         </span>
@@ -1724,6 +1727,7 @@ export const InboxPage: React.FC = () => {
 
             <select
               value={channelFilter}
+              aria-label="Filter by channel"
               onChange={(e) => setChannelFilter(e.target.value)}
               className="ml-auto text-[11px] bg-gray-100 font-semibold text-gray-700 px-2 py-1 rounded-lg border-0 focus:ring-1 focus:ring-primary-500 cursor-pointer"
             >
@@ -2253,10 +2257,10 @@ export const InboxPage: React.FC = () => {
                                         </span>
                                       </div>
                                       <span className="font-semibold text-gray-900 shrink-0 ml-2">
-                                        {item.currency || 'INR'}{' '}
-                                        {(
-                                          Number(item.item_price || item.unitPrice || 0) * Number(item.quantity || 1)
-                                        ).toLocaleString()}
+                                        {formatMoney(
+                                          Number(item.item_price || item.unitPrice || 0) * Number(item.quantity || 1),
+                                          item.currency || 'INR'
+                                        )}
                                       </span>
                                     </div>
                                   ))
@@ -2270,7 +2274,7 @@ export const InboxPage: React.FC = () => {
                                 <div className="border-t border-emerald-200/60 pt-1.5 flex items-center justify-between text-xs font-bold">
                                   <span>Estimated Total:</span>
                                   <span className="text-emerald-700 font-extrabold text-sm">
-                                    {orderCurrency} {orderTotal.toLocaleString()}
+                                    {formatMoney(orderTotal, orderCurrency)}
                                   </span>
                                 </div>
                               )}
@@ -2336,7 +2340,7 @@ export const InboxPage: React.FC = () => {
             </div>
 
             {/* Smart Reply Suggestions Bar */}
-            {activeConversation && showSuggestions && (
+            {activeConversation && canWorkConversations && showSuggestions && (
               <div className="px-4 py-2 bg-gradient-to-r from-violet-50/80 via-purple-50/50 to-indigo-50/80 border-t border-violet-100 flex items-center gap-2 overflow-x-auto scrollbar-hide">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-800 shrink-0">
                   <Sparkles className="w-3.5 h-3.5 text-violet-600 animate-pulse" />
@@ -2411,7 +2415,9 @@ export const InboxPage: React.FC = () => {
                 accept={MEDIA_ACCEPT}
               />
 
-              {activeConversation.status === 'closed' ? (
+              {!canWorkConversations ? (
+                <p className="text-xs text-gray-500 text-center">You have read-only access and cannot reply.</p>
+              ) : activeConversation.status === 'closed' ? (
                 <div className="flex items-center gap-2.5 p-3.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-700">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                   <span>

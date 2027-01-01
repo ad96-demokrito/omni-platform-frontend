@@ -410,7 +410,7 @@ export const CampaignDetailsPage: React.FC = () => {
             </Link>
           )}
 
-          {campaign.status === 'draft' && (
+          {isManager && campaign.status === 'draft' && (
             <Button
               variant="primary"
               size="sm"
@@ -432,15 +432,17 @@ export const CampaignDetailsPage: React.FC = () => {
             />
           )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowDeleteModal(true)}
-            className="text-rose-600 hover:bg-rose-50 border-rose-200"
-            icon={<Trash2 className="w-3.5 h-3.5" />}
-          >
-            Delete
-          </Button>
+          {isManager && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowDeleteModal(true)}
+              className="text-rose-600 hover:bg-rose-50 border-rose-200"
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+            >
+              Delete
+            </Button>
+          )}
         </div>
       </div>
 
@@ -987,7 +989,7 @@ export const CampaignDetailsPage: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-lg">
+            <div className="flex flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-lg">
               {(['all', 'pending', 'sent', 'delivered', 'read', 'completed', 'failed'] as const).map((st) => (
                 <button
                   key={st}

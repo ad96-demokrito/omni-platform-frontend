@@ -29,6 +29,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { FlowNodeType } from '../../types';
+import { usePermissions } from '../../hooks/usePermissions';
 
 interface FlowToolbarProps {
   flowName: string;
@@ -86,12 +87,13 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
   onAddNode,
   onOpenHelp,
 }) => {
+  const { canManage } = usePermissions();
   const [isAddMenuOpen, setIsAddMenuOpen] = React.useState(false);
 
   return (
     <>
       {/* Top Navigation Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white/95 backdrop-blur-md rounded-2xl border border-gray-200/80 shadow-xs">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 p-3 bg-white/95 backdrop-blur-md rounded-2xl border border-gray-200/80 shadow-xs">
         {/* Left: Breadcrumbs & Flow Metadata */}
         <div className="flex items-center gap-3">
           <Link to="/flows">
@@ -101,7 +103,7 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
           </Link>
           <div className="h-5 w-px bg-gray-200 hidden sm:block" />
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-bold text-gray-900 truncate max-w-[240px]">
                 {flowName}
               </h1>
@@ -144,7 +146,12 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
         </div>
 
         {/* Right: History Stack, Help & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!canManage && (
+            <Badge variant="secondary" size="sm">
+              View only
+            </Badge>
+          )}
           {/* Working System & Node Guide Trigger */}
           {onOpenHelp && (
             <Button
@@ -178,15 +185,17 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
             </button>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onSaveDraft}
-            isLoading={isSaving}
-            icon={<Save className="w-3.5 h-3.5" />}
-          >
-            Save Draft
-          </Button>
+          {canManage && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onSaveDraft}
+              isLoading={isSaving}
+              icon={<Save className="w-3.5 h-3.5" />}
+            >
+              Save Draft
+            </Button>
+          )}
 
           <Button
             variant="outline"
@@ -197,7 +206,7 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
             History
           </Button>
 
-          {onDiscardDraft && (
+          {canManage && onDiscardDraft && (
             <Button
               variant="outline"
               size="sm"
@@ -208,18 +217,20 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
             </Button>
           )}
 
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={onPublish}
-            disabled={!isValid}
-            isLoading={isPublishing}
-            icon={<Play className="w-3.5 h-3.5" />}
-          >
-            Publish
-          </Button>
+          {canManage && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onPublish}
+              disabled={!isValid}
+              isLoading={isPublishing}
+              icon={<Play className="w-3.5 h-3.5" />}
+            >
+              Publish
+            </Button>
+          )}
 
-          {onDeleteFlow && (
+          {canManage && onDeleteFlow && (
             <button
               type="button"
               onClick={onDeleteFlow}
@@ -235,7 +246,7 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
       {/* Floating Canvas Controls Toolbar (Bottom Center / Left) */}
       <div className="absolute bottom-6 left-6 z-10 flex items-center gap-2 bg-white/95 backdrop-blur-md p-1.5 rounded-2xl border border-gray-200/90 shadow-lg">
         {/* Add Node Menu */}
-        <div className="relative">
+        <div className={canManage ? 'relative' : 'hidden'}>
           <Button
             variant="primary"
             size="sm"

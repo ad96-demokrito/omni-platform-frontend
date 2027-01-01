@@ -44,7 +44,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
     { name: 'Deals & CRM', href: '/deals', icon: KanbanSquare },
     { name: 'Products', href: '/products', icon: Package },
     { name: 'Orders', href: '/orders', icon: ShoppingBag },
-    { name: 'Analytics & Infra', href: '/analytics', icon: BarChart3 },
+    { name: 'Analytics', href: '/analytics', icon: BarChart3 },
     { name: 'AI Knowledge Base', href: '/knowledge-bases', icon: Brain },
     { name: 'Documentation & Guide', href: '/docs', icon: BookOpen },
     { name: 'Support & Helpdesk', href: '/support', icon: LifeBuoy },
@@ -77,7 +77,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
           </div>
           <div>
             <h1 className="text-base font-bold text-white tracking-tight">Omni Platform</h1>
-            <p className="text-[11px] text-slate-400 font-medium">Multi-Tenant SaaS</p>
+            <p className="text-[11px] text-slate-400 font-medium">Customer messaging</p>
           </div>
         </div>
 
@@ -86,8 +86,8 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
           <div className="flex items-center gap-2 overflow-hidden">
             <Building2 className="w-4 h-4 text-primary-400 shrink-0" />
             <div className="truncate">
-              <p className="text-xs font-semibold text-slate-200 truncate">
-                Tenant: {user?.tenantId?.substring(0, 8)}...
+              <p className="text-xs font-semibold text-slate-200 truncate" title={user?.tenantName}>
+                {user?.tenantName || 'Workspace'}
               </p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />

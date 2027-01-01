@@ -45,6 +45,7 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 
 type DocSourceType = 'text' | 'markdown' | 'pdf' | 'url';
 
@@ -113,6 +114,7 @@ export const KnowledgeBasePage: React.FC = () => {
   const [isSearchingChunks, setIsSearchingChunks] = useState(false);
 
   const { showToast } = useToast();
+  const { canWork } = usePermissions();
 
   const loadKnowledgeBases = async () => {
     setIsLoading(true);
@@ -404,10 +406,6 @@ export const KnowledgeBasePage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-gray-900">Knowledge Bases & AI Agent RAG</h1>
-            <Badge variant="purple" className="flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-purple-600" />
-              <span>Phase 6 Active</span>
-            </Badge>
           </div>
           <p className="text-sm text-gray-500 mt-1">
             Manage vector embeddings, document chunking, and AI grounding for intelligent bot flows and agent copilot.
@@ -424,14 +422,16 @@ export const KnowledgeBasePage: React.FC = () => {
           >
             Refresh
           </Button>
-          <Button
-            variant="primary"
-            size="md"
-            icon={<Plus className="w-4 h-4" />}
-            onClick={handleOpenCreateKb}
-          >
-            New Knowledge Base
-          </Button>
+          {canWork && (
+            <Button
+              variant="primary"
+              size="md"
+              icon={<Plus className="w-4 h-4" />}
+              onClick={handleOpenCreateKb}
+            >
+              New Knowledge Base
+            </Button>
+          )}
         </div>
       </div>
 
@@ -562,7 +562,7 @@ export const KnowledgeBasePage: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className={cn('flex items-center gap-1 shrink-0', !canWork && 'hidden')}>
                           <button
                             onClick={(e) => handleOpenEditKb(kb, e)}
                             className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition"
@@ -678,14 +678,16 @@ export const KnowledgeBasePage: React.FC = () => {
                         Content is automatically chunked into 600-character segments and indexed for semantic search.
                       </p>
                     </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      icon={<Plus className="w-3.5 h-3.5" />}
-                      onClick={openDocModal}
-                    >
-                      Add Document
-                    </Button>
+                    {canWork && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                        onClick={openDocModal}
+                      >
+                        Add Document
+                      </Button>
+                    )}
                   </div>
 
                   {isLoadingDocs ? (
@@ -701,14 +703,16 @@ export const KnowledgeBasePage: React.FC = () => {
                       <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1 mb-4">
                         Add product guides, FAQ articles, refund policies, or pricing sheets so your AI bot can answer user questions accurately.
                       </p>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon={<Plus className="w-4 h-4" />}
-                        onClick={() => setIsDocModalOpen(true)}
-                      >
-                        Ingest First Document
-                      </Button>
+                      {canWork && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          icon={<Plus className="w-4 h-4" />}
+                          onClick={() => setIsDocModalOpen(true)}
+                        >
+                          Ingest First Document
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl overflow-hidden bg-white">
@@ -748,13 +752,15 @@ export const KnowledgeBasePage: React.FC = () => {
                               </div>
                             </div>
 
-                            <button
-                              onClick={() => setDeleteDocTarget(doc)}
-                              className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition shrink-0"
-                              title="Delete document and chunks"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {canWork && (
+                              <button
+                                onClick={() => setDeleteDocTarget(doc)}
+                                className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition shrink-0"
+                                title="Delete document and chunks"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         );
                       })}

@@ -67,6 +67,7 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { Badge } from '../components/common/Badge';
+import { usePermissions } from '../hooks/usePermissions';
 import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
 import { TemplateValues } from '../components/campaigns/TemplateValues';
 import { TemplateStepButtons } from '../components/flow/TemplateStepButtons';
@@ -127,6 +128,7 @@ const FlowEditorCanvas: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { canManage } = usePermissions();
   const reactFlowInstance = useReactFlow();
 
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -793,12 +795,12 @@ const FlowEditorCanvas: React.FC = () => {
 
   // Auto-save the draft shortly after the user stops editing. The live flow is never touched.
   useEffect(() => {
-    if (!isDirty || hasConflict) return;
+    if (!isDirty || hasConflict || !canManage) return;
     const timer = setTimeout(() => {
       void saveDraftRef.current({ silent: true });
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [editVersion, isDirty, hasConflict]);
+  }, [editVersion, isDirty, hasConflict, canManage]);
 
   // Warn before closing the tab with edits that are not saved yet.
   useEffect(() => {
@@ -1499,7 +1501,9 @@ const FlowEditorCanvas: React.FC = () => {
           onNodesDelete={(deletedNodes) => {
             deletedNodes.forEach((dn) => handleDeleteNode(dn.id));
           }}
-          deleteKeyCode={['Backspace', 'Delete']}
+          deleteKeyCode={canManage ? ['Backspace', 'Delete'] : null}
+          nodesDraggable={canManage}
+          nodesConnectable={canManage}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           fitView
@@ -2560,7 +2564,7 @@ const FlowEditorCanvas: React.FC = () => {
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-4 border-t border-gray-100">
+          <div className={canManage ? 'flex items-center justify-between pt-4 border-t border-gray-100' : 'hidden'}>
             <Button
               variant="danger"
               type="button"

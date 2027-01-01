@@ -21,6 +21,7 @@ import { Button } from '../components/common/Button';
 import { Spinner } from '../components/common/Tabs';
 import { useDealMoney } from '../hooks/useDealMoney';
 import { formatRelativeTime } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 
 const CAMPAIGN_TEXT_PREVIEW_LENGTH = 50;
 
@@ -52,6 +53,7 @@ function describeCampaign(campaign: Campaign): string {
 }
 
 export const DashboardPage: React.FC = () => {
+  const { canManage } = usePermissions();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const { formatDealValue } = useDealMoney();
@@ -115,16 +117,20 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <Link to="/channels">
-            <Button variant="outline" size="sm" icon={<Radio className="w-4 h-4 text-emerald-600" />}>
-              Connect Channel
-            </Button>
-          </Link>
-          <Link to="/campaigns/new">
-            <Button variant="primary" size="sm" icon={<Plus className="w-4 h-4" />}>
-              New Campaign
-            </Button>
-          </Link>
+          {canManage && (
+            <Link to="/channels">
+              <Button variant="outline" size="sm" icon={<Radio className="w-4 h-4 text-emerald-600" />}>
+                Connect Channel
+              </Button>
+            </Link>
+          )}
+          {canManage && (
+            <Link to="/campaigns/new">
+              <Button variant="primary" size="sm" icon={<Plus className="w-4 h-4" />}>
+                New Campaign
+              </Button>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -254,15 +260,15 @@ export const DashboardPage: React.FC = () => {
                 <Link
                   key={conv.id}
                   to={`/inbox?id=${conv.id}`}
-                  className="flex items-center justify-between p-3 rounded-xl hover:bg-gray-50 transition-colors border border-transparent hover:border-gray-100 group"
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-gray-50 transition-colors border border-transparent hover:border-gray-100 group"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center font-bold text-xs text-gray-700 uppercase">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 shrink-0 rounded-xl bg-slate-100 flex items-center justify-center font-bold text-xs text-gray-700 uppercase">
                       {conv.contactName ? conv.contactName.substring(0, 2) : 'CT'}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <p className="text-xs font-semibold text-gray-900 group-hover:text-primary-600 transition-colors">
+                        <p className="truncate text-xs font-semibold text-gray-900 group-hover:text-primary-600 transition-colors">
                           {conv.contactName || conv.contactExternalId || 'Unknown Contact'}
                         </p>
                         <Badge variant={conv.channelType === 'whatsapp' ? 'success' : 'primary'} size="sm">
@@ -275,7 +281,7 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <span className="text-[10px] text-gray-400">
                       {formatRelativeTime(conv.lastMessageAt || conv.createdAt)}
                     </span>
@@ -326,7 +332,7 @@ export const DashboardPage: React.FC = () => {
                     <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
                       <div
                         className="bg-primary-600 h-2 rounded-full transition-all duration-300"
-                        style={{ width: `${Math.max(5, percentage)}%` }}
+                        style={{ width: `${percentage > 0 ? Math.max(2, percentage) : 0}%` }}
                       />
                     </div>
                   </div>

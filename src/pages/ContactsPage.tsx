@@ -41,6 +41,7 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 
 const PRESET_TAG_SUGGESTIONS = ['followup', 'up', 'mp', 'vip', 'lead', 'customer', 'hot', 'new'];
 
@@ -145,8 +146,9 @@ export const ContactsPage: React.FC = () => {
   const { showToast } = useToast();
   const { confirm } = useDialog();
   const { user } = useAuth();
+  const { canWork } = usePermissions();
   // Exporting personal data is for the workspace owner and admins only (the server enforces it too).
-  const canExport = user?.role === 'owner' || user?.role === 'admin';
+  const canManage = user?.role === 'owner' || user?.role === 'admin';
   const [isExporting, setIsExporting] = useState(false);
 
   const loadData = async () => {
@@ -593,8 +595,8 @@ export const ContactsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {canExport && (
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && (
             <Button
               variant="outline"
               size="sm"
@@ -611,26 +613,30 @@ export const ContactsPage: React.FC = () => {
             </Button>
           )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setImportResult(null);
-              setIsImportModalOpen(true);
-            }}
-            icon={<Upload className="w-4 h-4 text-primary-600" />}
-          >
-            Import CSV / Excel
-          </Button>
+          {canWork && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setImportResult(null);
+                setIsImportModalOpen(true);
+              }}
+              icon={<Upload className="w-4 h-4 text-primary-600" />}
+            >
+              Import CSV / Excel
+            </Button>
+          )}
 
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setIsAddModalOpen(true)}
-            icon={<UserPlus className="w-4 h-4" />}
-          >
-            Add Contact
-          </Button>
+          {canWork && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddModalOpen(true)}
+              icon={<UserPlus className="w-4 h-4" />}
+            >
+              Add Contact
+            </Button>
+          )}
         </div>
       </div>
 
@@ -730,7 +736,7 @@ export const ContactsPage: React.FC = () => {
               </div>
 
               {/* Filter active indicator & quick bulk delete filtered button */}
-              {(selectedTagFilter !== 'all' || channelFilter !== 'all' || searchQuery.trim() !== '') && (
+              {(selectedTagFilter !== 'all' || channelFilter !== 'all' || searchQuery.trim() !== '') && canWork && (
                 <button
                   type="button"
                   onClick={handleDeleteMatchingFilter}
@@ -750,21 +756,25 @@ export const ContactsPage: React.FC = () => {
                   {selectedContacts.size} selected
                 </Badge>
 
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={handleDeleteSelected}
-                  isLoading={isBulkDeleting}
-                  icon={<Trash2 className="w-3.5 h-3.5" />}
-                >
-                  Delete Selected ({selectedContacts.size})
-                </Button>
-
-                <Link to="/campaigns/new">
-                  <Button variant="primary" size="sm" icon={<MessageSquare className="w-3 h-3" />}>
-                    Send Broadcast / Flow
+                {canWork && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={handleDeleteSelected}
+                    isLoading={isBulkDeleting}
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                  >
+                    Delete Selected ({selectedContacts.size})
                   </Button>
-                </Link>
+                )}
+
+                {canManage && (
+                  <Link to="/campaigns/new">
+                    <Button variant="primary" size="sm" icon={<MessageSquare className="w-3 h-3" />}>
+                      Send Broadcast / Flow
+                    </Button>
+                  </Link>
+                )}
               </div>
             )}
           </div>
@@ -788,22 +798,26 @@ export const ContactsPage: React.FC = () => {
             </p>
             {!searchQuery && channelFilter === 'all' && (
               <div className="flex justify-center gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  size="md"
-                  onClick={() => setIsImportModalOpen(true)}
-                  icon={<Upload className="w-4 h-4" />}
-                >
-                  Import Excel / CSV
-                </Button>
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() => setIsAddModalOpen(true)}
-                  icon={<Plus className="w-4 h-4" />}
-                >
-                  Add Contact
-                </Button>
+                {canWork && (
+                  <Button
+                    variant="outline"
+                    size="md"
+                    onClick={() => setIsImportModalOpen(true)}
+                    icon={<Upload className="w-4 h-4" />}
+                  >
+                    Import Excel / CSV
+                  </Button>
+                )}
+                {canWork && (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() => setIsAddModalOpen(true)}
+                    icon={<Plus className="w-4 h-4" />}
+                  >
+                    Add Contact
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -817,6 +831,8 @@ export const ContactsPage: React.FC = () => {
                       type="checkbox"
                       checked={selectedContacts.size === filteredContacts.length}
                       onChange={handleSelectAll}
+                      disabled={!canWork}
+                      aria-label="Select all contacts"
                       className="w-3.5 h-3.5 rounded border-gray-300 text-primary-600"
                     />
                   </th>
@@ -852,6 +868,7 @@ export const ContactsPage: React.FC = () => {
                           type="checkbox"
                           checked={selectedContacts.has(contact.id)}
                           onChange={() => toggleSelectContact(contact.id)}
+                          aria-label={`Select ${contact.name || externalId}`}
                           className="w-3.5 h-3.5 rounded border-gray-300 text-primary-600"
                         />
                       </td>
@@ -921,13 +938,15 @@ export const ContactsPage: React.FC = () => {
                             Details
                             <ChevronRight className="w-3 h-3" />
                           </button>
-                          <button
-                            onClick={() => handleDeleteContact(contact.id)}
-                            className="p-1 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                            title="Delete Contact"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canWork && (
+                            <button
+                              onClick={() => handleDeleteContact(contact.id)}
+                              className="p-1 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                              title="Delete Contact"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1614,7 +1633,7 @@ export const ContactsPage: React.FC = () => {
                     ? 'Opted out: will not receive campaigns'
                     : 'No permission recorded'}
                 </span>
-                <div className="flex gap-1.5 shrink-0">
+                <div className={cn('flex gap-1.5 shrink-0', !canWork && 'hidden')}>
                   <Button
                     size="sm"
                     variant="outline"
@@ -1641,7 +1660,7 @@ export const ContactsPage: React.FC = () => {
             <div className="space-y-2">
               <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center justify-between">
                 <span>Audience Tags</span>
-                <span className="text-[9px] text-gray-400 font-normal">Click × to remove</span>
+                {canWork && <span className="text-[9px] text-gray-400 font-normal">Click × to remove</span>}
               </label>
               <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -1655,13 +1674,15 @@ export const ContactsPage: React.FC = () => {
                         )}
                       >
                         #{tag}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveTagFromSelectedContact(tag)}
-                          className="hover:text-rose-600 ml-1"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
+                        {canWork && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveTagFromSelectedContact(tag)}
+                            className="hover:text-rose-600 ml-1"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
                       </span>
                     ))
                   ) : (
@@ -1669,7 +1690,7 @@ export const ContactsPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 pt-1 border-t border-gray-200/60">
+                <div className={cn('flex items-center gap-2 pt-1 border-t border-gray-200/60', !canWork && 'hidden')}>
                   <input
                     type="text"
                     placeholder="Add tag (e.g. followup, up, mp)..."
@@ -1692,7 +1713,7 @@ export const ContactsPage: React.FC = () => {
                   </Button>
                 </div>
 
-                <div className="flex items-center gap-1 flex-wrap pt-1">
+                <div className={cn('flex items-center gap-1 flex-wrap pt-1', !canWork && 'hidden')}>
                   {PRESET_TAG_SUGGESTIONS.map((preset) => (
                     <button
                       key={preset}
@@ -1785,7 +1806,7 @@ export const ContactsPage: React.FC = () => {
                   </Button>
                 </Link>
               )}
-              <Link to="/campaigns/new" className="flex-1">
+              <Link to="/campaigns/new" className={cn('flex-1', !canManage && 'hidden')}>
                 <Button variant="primary" size="sm" className="w-full" icon={<Plus className="w-3.5 h-3.5" />}>
                   Start Campaign
                 </Button>

@@ -45,10 +45,14 @@ import { Button } from '../components/common/Button';
 import { Modal } from '../components/common/Modal';
 import { Tabs, Spinner } from '../components/common/Tabs';
 import { formatDateTime, cn } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 import { formatMoney } from '../utils/money';
+
+const BROWSER_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const AnalyticsPage: React.FC = () => {
   const { user } = useAuth();
+  const { canManage } = usePermissions();
   const { showToast } = useToast();
   const { confirm } = useDialog();
   const [activeTab, setActiveTab] = useState<'overview' | 'sla' | 'traffic' | 'funnel' | 'webhooks'>('overview');
@@ -84,9 +88,9 @@ export const AnalyticsPage: React.FC = () => {
       const [overviewRes, slaRes, heatmapRes, funnelRes, subsRes] = await Promise.allSettled([
         analyticsApi.getOverview(),
         analyticsApi.getSlaPerformance(300),
-        analyticsApi.getTrafficHeatmap(),
+        analyticsApi.getTrafficHeatmap(BROWSER_TIME_ZONE),
         analyticsApi.getConversionFunnel(),
-        webhooksApi.listSubscriptions(),
+        canManage ? webhooksApi.listSubscriptions() : Promise.resolve([]),
       ]);
 
       if (overviewRes.status === 'fulfilled') setOverview(overviewRes.value);
@@ -99,7 +103,7 @@ export const AnalyticsPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, canManage]);
 
   useEffect(() => {
     loadAllAnalytics();
@@ -208,17 +212,17 @@ export const AnalyticsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2.5">
             <BarChart3 className="w-6 h-6 text-primary-600" />
-            Analytics & Distributed Infrastructure
+            Analytics
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Real-time telemetry, SLA performance benchmarks, 7x24 traffic heatmaps, and outbound webhook dispatchers.
+            Conversations, response times, busy hours and sales of this workspace.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <Button variant="secondary" size="sm" onClick={loadAllAnalytics} disabled={isLoading}>
             <RefreshCw className={cn('w-4 h-4 mr-1.5', isLoading && 'animate-spin')} />
-            Refresh Telemetry
+            Refresh
           </Button>
           {activeTab === 'webhooks' && (
             <Button variant="primary" size="sm" onClick={() => setIsCreateWebhookOpen(true)}>
@@ -236,7 +240,9 @@ export const AnalyticsPage: React.FC = () => {
           { id: 'sla', label: 'SLA & Agent Scorecard', icon: <Clock className="w-4 h-4" /> },
           { id: 'traffic', label: '7x24 Traffic Heatmap', icon: <Flame className="w-4 h-4" /> },
           { id: 'funnel', label: 'Conversion Funnel', icon: <Layers className="w-4 h-4" /> },
-          { id: 'webhooks', label: 'Outbound Webhooks', icon: <Globe className="w-4 h-4" /> },
+          ...(canManage
+            ? [{ id: 'webhooks', label: 'Outbound Webhooks', icon: <Globe className="w-4 h-4" /> }]
+            : []),
         ]}
         activeTab={activeTab}
         onChange={(tab) => setActiveTab(tab as any)}
@@ -291,7 +297,7 @@ export const AnalyticsPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-2xl font-black text-gray-900 mt-2">{overview.totalContacts.toLocaleString()}</p>
-                  <p className="text-xs text-gray-500 mt-2">Verified omnichannel contacts</p>
+                  <p className="text-xs text-gray-500 mt-2">Contacts in this workspace</p>
                 </Card>
 
                 <Card className="p-5 border-l-4 border-l-indigo-600">
@@ -317,23 +323,25 @@ export const AnalyticsPage: React.FC = () => {
                 </Card>
               </div>
 
-              {/* Channel Distribution & Volume Split */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Channel Distribution */}
+              <div>
                 <Card className="p-6">
                   <CardHeader className="px-0 pt-0">
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <Globe className="w-4 h-4 text-primary-600" />
-                      Channel Traffic Distribution
-                    </CardTitle>
-                    <CardDescription>Omnichannel message delivery split across connected channels</CardDescription>
+                    <div>
+                      <CardTitle className="text-base flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-primary-600" />
+                        Conversations per Channel
+                      </CardTitle>
+                      <CardDescription>How the conversations are split across your channels</CardDescription>
+                    </div>
                   </CardHeader>
 
                   <div className="space-y-4 mt-2">
                     {overview.channelDistribution.length === 0 ? (
-                      <p className="text-sm text-gray-400 py-6 text-center">No channel message activity yet.</p>
+                      <p className="text-sm text-gray-400 py-6 text-center">No conversations yet.</p>
                     ) : (
                       overview.channelDistribution.map((item) => {
-                        const total = overview.totalMessages || 1;
+                        const total = overview.totalConversations || 1;
                         const pct = Math.round((item.count / total) * 100);
                         return (
                           <div key={item.channelType} className="space-y-1.5">
@@ -348,7 +356,7 @@ export const AnalyticsPage: React.FC = () => {
                                 {item.channelType}
                               </span>
                               <span className="text-gray-600">
-                                {item.count.toLocaleString()} msgs ({pct}%)
+                                {item.count.toLocaleString()} {item.count === 1 ? 'conversation' : 'conversations'} ({pct}%)
                               </span>
                             </div>
                             <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
@@ -367,63 +375,6 @@ export const AnalyticsPage: React.FC = () => {
                   </div>
                 </Card>
 
-                {/* Realtime Gateway Status */}
-                <Card className="p-6">
-                  <CardHeader className="px-0 pt-0">
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <Zap className="w-4 h-4 text-amber-500" />
-                      Distributed Infrastructure Status
-                    </CardTitle>
-                    <CardDescription>Live Redis Pub/Sub, WebSockets & BullMQ workers</CardDescription>
-                  </CardHeader>
-
-                  <div className="space-y-3 mt-2">
-                    <div className="p-3.5 rounded-xl border border-gray-100 bg-slate-50/50 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center font-bold text-xs">
-                          WS
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-900">WebSocket Real-Time Gateway</p>
-                          <p className="text-[11px] text-gray-500">Horizontal cluster with Redis Pub/Sub backplane</p>
-                        </div>
-                      </div>
-                      <Badge variant="success" size="sm">
-                        Active
-                      </Badge>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl border border-gray-100 bg-slate-50/50 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs">
-                          MQ
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-900">BullMQ Background Workers</p>
-                          <p className="text-[11px] text-gray-500">Flow delay scheduler, campaign broadcaster & webhooks</p>
-                        </div>
-                      </div>
-                      <Badge variant="success" size="sm">
-                        Running
-                      </Badge>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl border border-gray-100 bg-slate-50/50 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-600 flex items-center justify-center font-bold text-xs">
-                          GCM
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-900">Credential Encryption at Rest</p>
-                          <p className="text-[11px] text-gray-500">AES-256-GCM symmetric cryptographic envelopes</p>
-                        </div>
-                      </div>
-                      <Badge variant="success" size="sm">
-                        Secured
-                      </Badge>
-                    </div>
-                  </div>
-                </Card>
               </div>
             </div>
           )}
@@ -436,7 +387,7 @@ export const AnalyticsPage: React.FC = () => {
                 <Card className="p-5 border-l-4 border-l-primary-600">
                   <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Avg First Response Time</span>
                   <p className="text-2xl font-black text-gray-900 mt-2">
-                    {formatSeconds(slaData.avgFirstResponseSeconds)}
+                    {slaData.respondedCount > 0 ? formatSeconds(slaData.avgFirstResponseSeconds) : '—'}
                   </p>
                   <p className="text-xs text-gray-500 mt-1">Time until agent initial reply</p>
                 </Card>
@@ -444,7 +395,7 @@ export const AnalyticsPage: React.FC = () => {
                 <Card className="p-5 border-l-4 border-l-blue-600">
                   <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Avg Resolution Duration</span>
                   <p className="text-2xl font-black text-gray-900 mt-2">
-                    {formatSeconds(slaData.avgResolutionSeconds)}
+                    {slaData.totalResolvedCount > 0 ? formatSeconds(slaData.avgResolutionSeconds) : '—'}
                   </p>
                   <p className="text-xs text-gray-500 mt-1">Total conversation lifecycle</p>
                 </Card>
@@ -452,7 +403,7 @@ export const AnalyticsPage: React.FC = () => {
                 <Card className="p-5 border-l-4 border-l-emerald-600">
                   <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">SLA Compliance Rate</span>
                   <p className="text-2xl font-black text-emerald-600 mt-2">
-                    {slaData.slaComplianceRate}%
+                    {slaData.respondedCount > 0 ? `${slaData.slaComplianceRate}%` : '—'}
                   </p>
                   <p className="text-xs text-gray-500 mt-1">Threshold: &lt; 5 minutes FRT</p>
                 </Card>
@@ -526,23 +477,25 @@ export const AnalyticsPage: React.FC = () => {
                               {agent.resolvedConversations}
                             </td>
                             <td className="px-5 py-3.5 font-medium text-gray-800">
-                              {formatSeconds(agent.avgFirstResponseSeconds)}
+                              {agent.avgFirstResponseSeconds > 0 ? formatSeconds(agent.avgFirstResponseSeconds) : '—'}
                             </td>
                             <td className="px-5 py-3.5 font-medium text-gray-800">
-                              {formatSeconds(agent.avgResolutionSeconds)}
+                              {agent.avgResolutionSeconds > 0 ? formatSeconds(agent.avgResolutionSeconds) : '—'}
                             </td>
                             <td className="px-5 py-3.5 text-right">
                               <span
                                 className={cn(
                                   'inline-flex items-center gap-1 font-bold px-2 py-0.5 rounded-md text-[11px]',
-                                  agent.avgFirstResponseSeconds <= 180
+                                  agent.avgFirstResponseSeconds <= 0
+                                    ? 'bg-gray-100 text-gray-500'
+                                    : agent.avgFirstResponseSeconds <= 180
                                     ? 'bg-emerald-50 text-emerald-700'
                                     : agent.avgFirstResponseSeconds <= 600
                                     ? 'bg-amber-50 text-amber-700'
                                     : 'bg-rose-50 text-rose-700'
                                 )}
                               >
-                                {agent.avgFirstResponseSeconds <= 180 ? '⚡ Fast' : agent.avgFirstResponseSeconds <= 600 ? '✓ Normal' : '⚠ Delayed'}
+                                {agent.avgFirstResponseSeconds <= 0 ? 'No data' : agent.avgFirstResponseSeconds <= 180 ? '⚡ Fast' : agent.avgFirstResponseSeconds <= 600 ? '✓ Normal' : '⚠ Delayed'}
                               </span>
                             </td>
                           </tr>
@@ -563,10 +516,10 @@ export const AnalyticsPage: React.FC = () => {
                   <div>
                     <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                       <Flame className="w-5 h-5 text-amber-500" />
-                      7-Day x 24-Hour Inbound Traffic Matrix
+                      Messages from Customers by Day and Hour
                     </h3>
                     <p className="text-xs text-gray-500 mt-1">
-                      Identify peak customer messaging windows to optimize agent staffing and automated flow routing.
+                      All messages customers sent, in your time zone ({BROWSER_TIME_ZONE}). Use it to plan who is online when.
                     </p>
                   </div>
 

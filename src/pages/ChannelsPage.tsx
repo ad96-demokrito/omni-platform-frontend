@@ -44,6 +44,7 @@ import {
 } from '../types';
 import { WebchatWidget as LiveWebchatWidgetPreview } from '../components/webchat/WebchatWidget';
 import { cn, formatRelativeTime } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
 import { getTierInfo, ALL_TIERS } from '../lib/whatsapp-tiers';
 import { useToast } from '../context/ToastContext';
 import { useRealtimeEvent } from '../hooks/useWebSocket';
@@ -135,6 +136,7 @@ export const ChannelsPage: React.FC = () => {
   const [channelToDisconnect, setChannelToDisconnect] = useState<Channel | null>(null);
 
   const [deepLinkData, setDeepLinkData] = useState<DeepLinkResponse | null>(null);
+  const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
 
   // Embedded signup form state
   const [embeddedForm, setEmbeddedForm] = useState({
@@ -160,6 +162,7 @@ export const ChannelsPage: React.FC = () => {
   const [isSubmittingManual, setIsSubmittingManual] = useState(false);
 
   const { showToast } = useToast();
+  const { canManage } = usePermissions();
 
   const loadData = async () => {
     setIsLoading(true);
@@ -494,13 +497,14 @@ export const ChannelsPage: React.FC = () => {
   const handleOpenQrModal = async (channel: Channel) => {
     setActiveChannel(channel);
     setDeepLinkData(null);
+    setDeepLinkError(null);
     setIsQrModalOpen(true);
     try {
       const data = await channelsApi.getDeepLink(channel.id);
       setDeepLinkData(data);
     } catch (err: any) {
       const errMsg = err?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to generate deep link');
-      showToast(errMsg, 'error');
+      setDeepLinkError(errMsg);
     }
   };
 
@@ -729,7 +733,7 @@ export const ChannelsPage: React.FC = () => {
   return (
     <div className="space-y-8">
       {/* Navigation Tabs (Messaging Channels vs Webchat Widgets) */}
-      <div className="flex items-center gap-2 border-b border-gray-200 pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 pb-3">
         <button
           type="button"
           onClick={() => setActiveTab('messaging')}
@@ -788,8 +792,8 @@ export const ChannelsPage: React.FC = () => {
           </p>
         </div>
 
-        {activeTab === 'messaging' ? (
-          <div className="flex items-center gap-3">
+        {!canManage ? null : activeTab === 'messaging' ? (
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="outline"
               size="sm"
@@ -866,14 +870,16 @@ export const ChannelsPage: React.FC = () => {
                     Connect your WhatsApp Business Account or Telegram bot to start receiving customer conversations.
                   </p>
                   <div className="flex items-center justify-center gap-3">
-                    <Button
-                      variant="primary"
-                      size="md"
-                      onClick={() => setIsEmbeddedModalOpen(true)}
-                      icon={<Sparkles className="w-4 h-4" />}
-                    >
-                      Connect WhatsApp
-                    </Button>
+                    {canManage && (
+                      <Button
+                        variant="primary"
+                        size="md"
+                        onClick={() => setIsEmbeddedModalOpen(true)}
+                        icon={<Sparkles className="w-4 h-4" />}
+                      >
+                        Connect WhatsApp
+                      </Button>
+                    )}
                   </div>
                 </Card>
               </div>
@@ -985,6 +991,8 @@ export const ChannelsPage: React.FC = () => {
                         <select
                           value={channel.defaultFlowId || channel.default_flow_id || ''}
                           onChange={(e) => handleSetDefaultFlow(channel.id, e.target.value)}
+                          aria-label={`Default flow of ${channel.displayName || channel.display_name || channel.type}`}
+                          disabled={!canManage}
                           className="w-full text-xs rounded-xl border border-gray-200 py-1.5 px-2.5 bg-gray-50/50 hover:bg-white focus:bg-white focus:border-primary-500 transition-colors"
                         >
                           <option value="">None (Human inbox only)</option>
@@ -1001,7 +1009,7 @@ export const ChannelsPage: React.FC = () => {
                     </div>
 
                     {/* Action Buttons */}
-                    {channel.status === 'disconnected' ? (
+                    {channel.status === 'disconnected' ? canManage && (
                       <div className="pt-3 border-t border-gray-100">
                         <Button
                           variant="primary"
@@ -1050,19 +1058,21 @@ export const ChannelsPage: React.FC = () => {
                         </Button>
                       )}
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleOpenDisconnectModal(channel)}
-                        className={cn(
-                          "w-full text-red-600 hover:text-red-700 hover:bg-red-50 border-gray-200 hover:border-red-200 text-xs justify-center",
-                          channel.type !== 'whatsapp' && "col-span-2"
-                        )}
-                        title="Disconnect Channel"
-                        icon={<Trash2 className="w-3.5 h-3.5 shrink-0" />}
-                      >
-                        Disconnect
-                      </Button>
+                      {canManage && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenDisconnectModal(channel)}
+                          className={cn(
+                            "w-full text-red-600 hover:text-red-700 hover:bg-red-50 border-gray-200 hover:border-red-200 text-xs justify-center",
+                            channel.type !== 'whatsapp' && "col-span-2"
+                          )}
+                          title="Disconnect Channel"
+                          icon={<Trash2 className="w-3.5 h-3.5 shrink-0" />}
+                        >
+                          Disconnect
+                        </Button>
+                      )}
                     </div>
                     )}
                   </Card>
@@ -1093,15 +1103,17 @@ export const ChannelsPage: React.FC = () => {
                 </p>
               </div>
 
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleOpenCreateWidgetModal}
-                icon={<Plus className="w-4 h-4" />}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shrink-0"
-              >
-                Create New Widget
-              </Button>
+              {canManage && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={handleOpenCreateWidgetModal}
+                  icon={<Plus className="w-4 h-4" />}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shrink-0"
+                >
+                  Create New Widget
+                </Button>
+              )}
             </div>
           </Card>
 
@@ -1115,13 +1127,15 @@ export const ChannelsPage: React.FC = () => {
                   <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1 mb-6">
                     Create your first custom live webchat widget to connect with website visitors and automate support with visual bot flows.
                   </p>
-                  <Button
-                    variant="primary"
-                    onClick={handleOpenCreateWidgetModal}
-                    icon={<Plus className="w-4 h-4" />}
-                  >
-                    Create First Webchat Widget
-                  </Button>
+                  {canManage && (
+                    <Button
+                      variant="primary"
+                      onClick={handleOpenCreateWidgetModal}
+                      icon={<Plus className="w-4 h-4" />}
+                    >
+                      Create First Webchat Widget
+                    </Button>
+                  )}
                 </Card>
               </div>
             ) : (
@@ -1163,6 +1177,7 @@ export const ChannelsPage: React.FC = () => {
 
                         <button
                           onClick={() => handleToggleWidgetActive(widget)}
+                          disabled={!canManage}
                           className="shrink-0 cursor-pointer inline-flex items-center"
                           title={widget.isActive ? 'Click to deactivate widget' : 'Click to activate widget'}
                         >
@@ -1325,27 +1340,31 @@ export const ChannelsPage: React.FC = () => {
                         Get Embed Code & Link
                       </Button>
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="w-full text-xs justify-center"
-                        onClick={() => handleOpenEditWidgetModal(widget)}
-                        icon={<Settings className="w-3.5 h-3.5 text-gray-600 shrink-0" />}
-                        title="Customize Widget Style & Copy"
-                      >
-                        Customize
-                      </Button>
+                      {canManage && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full text-xs justify-center"
+                          onClick={() => handleOpenEditWidgetModal(widget)}
+                          icon={<Settings className="w-3.5 h-3.5 text-gray-600 shrink-0" />}
+                          title="Customize Widget Style & Copy"
+                        >
+                          Customize
+                        </Button>
+                      )}
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleOpenDeleteWidgetModal(widget)}
-                        className="w-full text-red-600 hover:text-red-700 hover:bg-red-50 border-gray-200 hover:border-red-200 text-xs justify-center"
-                        title="Delete Webchat Widget"
-                        icon={<Trash2 className="w-3.5 h-3.5 shrink-0 text-red-600" />}
-                      >
-                        Delete
-                      </Button>
+                      {canManage && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenDeleteWidgetModal(widget)}
+                          className="w-full text-red-600 hover:text-red-700 hover:bg-red-50 border-gray-200 hover:border-red-200 text-xs justify-center"
+                          title="Delete Webchat Widget"
+                          icon={<Trash2 className="w-3.5 h-3.5 shrink-0 text-red-600" />}
+                        >
+                          Delete
+                        </Button>
+                      )}
                     </div>
                   </Card>
                 );
@@ -1651,6 +1670,10 @@ export const ChannelsPage: React.FC = () => {
                 </div>
               </div>
             </>
+          ) : deepLinkError ? (
+            <p role="alert" className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-800 text-left">
+              {deepLinkError}
+            </p>
           ) : (
             <Spinner size="md" />
           )}
@@ -1696,16 +1719,18 @@ export const ChannelsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleSyncChannelMetadata}
-                  isLoading={isSyncingSettings}
-                  icon={<RefreshCw className={`w-3.5 h-3.5 ${isSyncingSettings ? 'animate-spin' : ''}`} />}
-                  className="bg-white hover:bg-gray-50 border-gray-200 shadow-xs text-xs font-semibold"
-                >
-                  {isSyncingSettings ? 'Syncing with Provider...' : `Sync from ${channelSettings.type === 'whatsapp' ? 'Meta' : 'Telegram'}`}
-                </Button>
+                {canManage && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSyncChannelMetadata}
+                    isLoading={isSyncingSettings}
+                    icon={<RefreshCw className={`w-3.5 h-3.5 ${isSyncingSettings ? 'animate-spin' : ''}`} />}
+                    className="bg-white hover:bg-gray-50 border-gray-200 shadow-xs text-xs font-semibold"
+                  >
+                    {isSyncingSettings ? 'Syncing with Provider...' : `Sync from ${channelSettings.type === 'whatsapp' ? 'Meta' : 'Telegram'}`}
+                  </Button>
+                )}
               </div>
 
               {/* WhatsApp Meta Provider Metadata */}
@@ -2052,19 +2077,21 @@ export const ChannelsPage: React.FC = () => {
                     Remove webhook registrations and disconnect this {channelSettings.type} integration.
                   </p>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (activeChannel) {
-                      handleOpenDisconnectModal(activeChannel);
-                    }
-                  }}
-                  className="text-red-600 hover:bg-red-50 border-red-200"
-                  icon={<Trash2 className="w-3.5 h-3.5" />}
-                >
-                  Disconnect Channel
-                </Button>
+                {canManage && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (activeChannel) {
+                        handleOpenDisconnectModal(activeChannel);
+                      }
+                    }}
+                    className="text-red-600 hover:bg-red-50 border-red-200"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                  >
+                    Disconnect Channel
+                  </Button>
+                )}
               </div>
             </>
           ) : (
@@ -2420,7 +2447,7 @@ export const ChannelsPage: React.FC = () => {
           </div>
 
           {/* Sticky footer action bar */}
-          <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-4 bg-white/95 backdrop-blur-sm border-t border-gray-100 flex items-center justify-end gap-3 shrink-0 z-20 shadow-sm">
+          <div className="sticky -bottom-6 -mx-6 -mb-6 px-6 py-4 bg-white/95 backdrop-blur-sm border-t border-gray-100 flex items-center justify-end gap-3 shrink-0 z-20 shadow-sm">
             <Button
               variant="outline"
               type="button"
