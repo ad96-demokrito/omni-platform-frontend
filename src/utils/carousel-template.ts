@@ -115,7 +115,7 @@ function validateCardButton(btn: ButtonFormState, cardNo: number): string | null
       return `${label}: a website button supports one variable, {{1}}, at the end of the URL.`;
     }
     if (variables.length === 1 && !btn.urlSample?.trim()) {
-      return `${label}: provide a sample URL for the dynamic website button.`;
+      return `${label}: enter a sample value for the website button.`;
     }
   }
   return null;

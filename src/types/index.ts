@@ -180,6 +180,13 @@ export interface CarouselSendButton {
   text?: string;
 }
 
+/** Value of a website link with {{1}} or of a Copy Code button, by the button's position on the template. */
+export interface TemplateButtonValue {
+  index: number;
+  subType: 'url' | 'copy_code';
+  param: string;
+}
+
 /** Per-send data for one card of a carousel template: its media, variables and button values. */
 export interface CarouselSendCard {
   headerType: 'IMAGE' | 'VIDEO';
@@ -563,6 +570,7 @@ export interface TemplateNode {
   headerValue?: string;
   mediaStorageKey?: string;
   filename?: string;
+  buttonParams?: TemplateButtonValue[];
   /** Per-card media, variables and button values when the template is a carousel. */
   carouselCards?: CarouselSendCard[];
   buttons?: TemplateButtonAction[];
@@ -757,6 +765,7 @@ export interface BroadcastDefinition {
   headerValue?: string;
   mediaStorageKey?: string;
   filename?: string;
+  buttonParams?: TemplateButtonValue[];
   /** Per-card media, variables and button values when the template is a carousel. */
   carouselCards?: CarouselSendCard[];
 }
@@ -775,6 +784,7 @@ export interface TemplateMessage {
   headerValue?: string;
   mediaStorageKey?: string;
   filename?: string;
+  buttonParams?: TemplateButtonValue[];
   carouselCards?: CarouselSendCard[];
 }
 

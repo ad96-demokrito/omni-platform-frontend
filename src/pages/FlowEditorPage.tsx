@@ -60,6 +60,7 @@ import type {
   Channel,
   KnowledgeBase,
   CarouselSendCard,
+  TemplateButtonValue,
 } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Button } from '../components/common/Button';
@@ -68,6 +69,8 @@ import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { Badge } from '../components/common/Badge';
 import { TemplateMediaUploader, TemplateMediaValue } from '../components/common/TemplateMediaUploader';
+import { TemplateButtonValueFields } from '../components/common/TemplateButtonValueFields';
+import { createButtonValues, getButtonValuesError } from '../utils/template-button-values';
 import { CarouselSendEditor } from '../components/common/CarouselSendEditor';
 import {
   buildInitialSendCards,
@@ -215,6 +218,7 @@ const FlowEditorCanvas: React.FC = () => {
   const [templateHeaderType, setTemplateHeaderType] = useState<'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | undefined>();
   const [templateHeaderValue, setTemplateHeaderValue] = useState('');
   const [templateMedia, setTemplateMedia] = useState<TemplateMediaValue>({});
+  const [templateButtonParams, setTemplateButtonParams] = useState<TemplateButtonValue[]>([]);
   const [carouselCards, setCarouselCards] = useState<CarouselSendCard[]>([]);
   const [templateParams, setTemplateParams] = useState<Array<{ key: string; value: string }>>([]);
   const [templateButtons, setTemplateButtons] = useState<Array<{ buttonText: string; next: string }>>([]);
@@ -615,6 +619,7 @@ const FlowEditorCanvas: React.FC = () => {
           : []
       );
       setTemplateButtons(targetNode.buttons || []);
+      setTemplateButtonParams(targetNode.buttonParams || []);
       setCarouselCards(targetNode.carouselCards || []);
       setTemplateSaveAs(targetNode.saveAs || '');
     } else {
@@ -625,6 +630,7 @@ const FlowEditorCanvas: React.FC = () => {
       setTemplateMedia({});
       setTemplateParams([]);
       setTemplateButtons([]);
+      setTemplateButtonParams([]);
       setCarouselCards([]);
       setTemplateSaveAs('');
     }
@@ -668,6 +674,7 @@ const FlowEditorCanvas: React.FC = () => {
     // 3. Carousel cards: per-card media/values. A tapped card button comes back as its label, so
     // the flow branches on the distinct quick-reply labels across all cards.
     const isCarouselTemplate = !!getCarouselComponent(found);
+    setTemplateButtonParams(createButtonValues(found));
     setCarouselCards(isCarouselTemplate ? buildInitialSendCards(found) : []);
 
     // 4. Quick-Reply & CTA Buttons Decomposition
@@ -1011,6 +1018,11 @@ const FlowEditorCanvas: React.FC = () => {
             return;
           }
         }
+        const buttonError = getButtonValuesError(selectedMetaTemplate, templateButtonParams);
+        if (buttonError) {
+          showToast(buttonError, 'error');
+          return;
+        }
         const pObj: Record<string, string> = {};
         templateParams.forEach((p) => {
           if (p.key.trim() && p.value.trim()) pObj[p.key.trim()] = p.value.trim();
@@ -1026,6 +1038,7 @@ const FlowEditorCanvas: React.FC = () => {
           mediaStorageKey: templateMedia.mediaStorageKey,
           filename: templateMedia.filename,
           templateParams: Object.keys(pObj).length ? pObj : undefined,
+          buttonParams: templateButtonParams.length > 0 ? templateButtonParams : undefined,
           carouselCards: carouselCards.length > 0 ? carouselCards : undefined,
           buttons: templateButtons.filter((b) => b.buttonText.trim()),
           saveAs: templateSaveAs.trim() || undefined,
@@ -1841,6 +1854,16 @@ const FlowEditorCanvas: React.FC = () => {
                     />
                   )}
                 </div>
+
+                {selectedMetaTemplate && (
+                  <TemplateButtonValueFields
+                    id="node-template"
+                    template={selectedMetaTemplate}
+                    value={templateButtonParams}
+                    onChange={setTemplateButtonParams}
+                    attributeKeys={customAttrKeys}
+                  />
+                )}
 
                 {/* Carousel cards: media and values per card */}
                 {selectedMetaTemplate && getCarouselComponent(selectedMetaTemplate) && (

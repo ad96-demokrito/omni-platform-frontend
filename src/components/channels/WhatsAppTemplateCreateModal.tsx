@@ -42,6 +42,14 @@ import {
 } from '../../utils/carousel-template';
 import { ButtonFormState, createButtonState } from '../../utils/template-buttons';
 import {
+  TEMPLATE_LANGUAGES,
+  getBodyTextError,
+  getButtonError,
+  getFooterTextError,
+  getHeaderTextError,
+  insertButton,
+} from '../../utils/template-rules';
+import {
   Channel,
   TemplateCategory,
   TemplateHeaderFormat,
@@ -58,31 +66,6 @@ interface WhatsAppTemplateCreateModalProps {
   onSuccess?: () => void;
   showToast?: (message: string, type: 'success' | 'error' | 'info') => void;
 }
-
-const COMMON_LANGUAGES = [
-  { code: 'en_US', label: 'English (US)' },
-  { code: 'en_GB', label: 'English (UK)' },
-  { code: 'es_ES', label: 'Spanish (Spain)' },
-  { code: 'es_LA', label: 'Spanish (Latin America)' },
-  { code: 'pt_BR', label: 'Portuguese (Brazil)' },
-  { code: 'fr', label: 'French' },
-  { code: 'de', label: 'German' },
-  { code: 'it', label: 'Italian' },
-  { code: 'id', label: 'Indonesian' },
-  { code: 'hi', label: 'Hindi' },
-  { code: 'ar', label: 'Arabic' },
-  { code: 'tr', label: 'Turkish' },
-  { code: 'ru', label: 'Russian' },
-  { code: 'ja', label: 'Japanese' },
-  { code: 'ko', label: 'Korean' },
-  { code: 'zh_CN', label: 'Chinese (Simplified)' },
-  { code: 'zh_TW', label: 'Chinese (Traditional)' },
-  { code: 'vi', label: 'Vietnamese' },
-  { code: 'th', label: 'Thai' },
-  { code: 'ms', label: 'Malay' },
-  { code: 'nl', label: 'Dutch' },
-  { code: 'pl', label: 'Polish' },
-];
 
 type TemplateKind = 'STANDARD' | 'CAROUSEL';
 
@@ -160,20 +143,7 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
     });
   }, [detectedVariables]);
 
-  // Check if variable sequence has gaps (e.g. {{1}}, {{3}})
-  const variableSequenceWarning = React.useMemo(() => {
-    if (detectedVariables.length === 0) return null;
-    const nums = detectedVariables.map((v) => parseInt(v, 10));
-    if (nums[0] !== 1) {
-      return 'Variables must start with {{1}}.';
-    }
-    for (let i = 0; i < nums.length; i++) {
-      if (nums[i] !== i + 1) {
-        return `Missing variable {{${i + 1}}} in sequence.`;
-      }
-    }
-    return null;
-  }, [detectedVariables]);
+  const bodyTextWarning = bodyText.trim() ? getBodyTextError(bodyText) : null;
 
   // Formatting helpers for Body Text
   const insertFormatting = (prefix: string, suffix: string) => {
@@ -243,7 +213,7 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
     }
 
     setErrorMessage(null);
-    setButtons([...buttons, createButtonState(type)]);
+    setButtons(insertButton(buttons, createButtonState(type)));
   };
 
   const handleUpdateButton = (id: string, updates: Partial<ButtonFormState>) => {
@@ -262,15 +232,14 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
     if (!/^[a-z0-9_]{1,512}$/.test(name.trim())) {
       return 'Template Name can only contain lowercase letters, numbers, and underscores (1-512 chars).';
     }
-    if (!bodyText.trim()) {
-      return 'Body text is required.';
-    }
-    if (variableSequenceWarning) {
-      return variableSequenceWarning;
-    }
+    const textError =
+      getBodyTextError(bodyText) ||
+      (!isCarousel && headerType === 'TEXT' && getHeaderTextError(headerText)) ||
+      (!isCarousel && getFooterTextError(footerText));
+    if (textError) return textError;
 
     // Check header variable sample
-    if (headerType === 'TEXT' && headerText.includes('{{1}}') && !headerSample.trim()) {
+    if (!isCarousel && headerType === 'TEXT' && headerText.includes('{{1}}') && !headerSample.trim()) {
       return 'Please provide a sample text value for the Header variable {{1}}.';
     }
 
@@ -294,24 +263,9 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
     }
 
     // Check buttons
-    for (const btn of buttons) {
-      if (!btn.text?.trim()) {
-        return 'All buttons must have non-empty button text.';
-      }
-      if (btn.type === 'PHONE_NUMBER' && !btn.phoneNumber?.trim()) {
-        return 'Please enter a valid phone number for the phone button.';
-      }
-      if (btn.type === 'URL') {
-        if (!btn.url?.trim() || !btn.url.startsWith('http')) {
-          return 'URL buttons must start with http:// or https://.';
-        }
-        if (btn.url.includes('{{1}}') && !btn.urlSample?.trim()) {
-          return 'Please provide a sample URL for the dynamic URL button.';
-        }
-      }
-      if (btn.type === 'COPY_CODE' && !btn.code?.trim()) {
-        return 'Please enter a coupon/discount code for the Copy Code button.';
-      }
+    for (const [index, button] of buttons.entries()) {
+      const buttonError = getButtonError(button);
+      if (buttonError) return `Button ${index + 1}: ${buttonError}`;
     }
 
     return null;
@@ -369,7 +323,7 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
       // 2. Build BODY component
       const bodyComp: TemplateComponent = {
         type: 'BODY',
-        text: bodyText,
+        text: bodyText.trim(),
       };
       if (detectedVariables.length > 0) {
         const sampleRow = detectedVariables.map((v) => bodySamples[v]?.trim() || `Sample ${v}`);
@@ -571,7 +525,6 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
                   >
                     <option value="MARKETING">MARKETING (Offers & Promotions)</option>
                     <option value="UTILITY">UTILITY (Orders, Alerts, Updates)</option>
-                    <option value="AUTHENTICATION">AUTHENTICATION (OTP & Security)</option>
                   </select>
                 </div>
 
@@ -584,7 +537,7 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
                     onChange={(e) => setLanguage(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500"
                   >
-                    {COMMON_LANGUAGES.map((lang) => (
+                    {TEMPLATE_LANGUAGES.map((lang) => (
                       <option key={lang.code} value={lang.code}>
                         {lang.label} ({lang.code})
                       </option>
@@ -676,6 +629,7 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
                     headerType={headerType as 'IMAGE' | 'VIDEO' | 'DOCUMENT'}
                     value={headerMedia}
                     onChange={setHeaderMedia}
+                    isReviewSample
                     label={`Sample ${headerType.charAt(0) + headerType.slice(1).toLowerCase()} File`}
                     description={`Meta requires a sample ${headerType.toLowerCase()} file or public URL to evaluate your template.`}
                   />
@@ -760,10 +714,10 @@ export const WhatsAppTemplateCreateModal: React.FC<WhatsAppTemplateCreateModalPr
               />
 
               {/* Variable Sequence Warning */}
-              {variableSequenceWarning && (
+              {bodyTextWarning && (
                 <div className="flex items-center space-x-2 text-amber-600 dark:text-amber-400 text-xs bg-amber-50 dark:bg-amber-950/30 p-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{variableSequenceWarning}</span>
+                  <span>{bodyTextWarning}</span>
                 </div>
               )}
 

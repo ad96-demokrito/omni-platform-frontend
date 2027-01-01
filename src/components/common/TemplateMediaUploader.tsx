@@ -25,6 +25,8 @@ interface TemplateMediaUploaderProps {
   value?: TemplateMediaValue;
   onChange: (val: TemplateMediaValue) => void;
   allowVariables?: boolean;
+  /** A sample for Meta's review, which accepts fewer file types than a message. */
+  isReviewSample?: boolean;
   label?: string;
   description?: string;
   disabled?: boolean;
@@ -64,11 +66,18 @@ const MEDIA_CONFIG: Record<
   },
 };
 
+const REVIEW_SAMPLE_TYPES: Record<'IMAGE' | 'DOCUMENT' | 'VIDEO', { accept: string; description: string }> = {
+  IMAGE: { accept: 'image/jpeg,image/png', description: 'JPG or PNG (Max 5MB).' },
+  VIDEO: { accept: 'video/mp4', description: 'MP4 (Max 16MB), H.264 video with AAC audio.' },
+  DOCUMENT: { accept: 'application/pdf', description: 'PDF (Max 100MB).' },
+};
+
 export const TemplateMediaUploader: React.FC<TemplateMediaUploaderProps> = ({
   headerType,
   value,
   onChange,
   allowVariables = true,
+  isReviewSample = false,
   label,
   description,
   disabled = false,
@@ -104,7 +113,7 @@ export const TemplateMediaUploader: React.FC<TemplateMediaUploaderProps> = ({
     );
   }
 
-  const config = MEDIA_CONFIG[headerType] || MEDIA_CONFIG.IMAGE;
+  const config = { ...MEDIA_CONFIG[headerType], ...(isReviewSample && REVIEW_SAMPLE_TYPES[headerType]) };
   const IconComponent = config.icon;
 
   const handleFile = async (file: File) => {
@@ -116,6 +125,12 @@ export const TemplateMediaUploader: React.FC<TemplateMediaUploaderProps> = ({
       setErrorMessage(
         `File is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Max allowed size for ${headerType.toLowerCase()}s is ${config.maxSizeMB}MB.`
       );
+      return;
+    }
+
+    // Also covers dropped files, which ignore the file picker's filter.
+    if (isReviewSample && !config.accept.split(',').includes(file.type)) {
+      setErrorMessage(`This file type is not accepted by Meta. Use ${config.description}`);
       return;
     }
 

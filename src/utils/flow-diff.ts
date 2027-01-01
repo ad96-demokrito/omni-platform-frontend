@@ -66,6 +66,7 @@ const FIELD_LABELS: Record<string, string> = {
   headerValue: 'Header value',
   mediaStorageKey: 'Header media',
   filename: 'File name',
+  buttonParams: 'Button values',
   carouselCards: 'Carousel cards',
   buttons: 'Buttons',
   waitForDelivery: 'Wait for delivery',

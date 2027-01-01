@@ -77,6 +77,7 @@ import type {
   PublicWidgetConfig,
   VisitorSessionInitResponse,
   CarouselSendCard,
+  TemplateButtonValue,
   BillingProfile,
   CheckoutStatusResponse,
   SubscriptionSummary,
@@ -257,6 +258,7 @@ export const conversationsApi = {
       headerValue?: string;
       mediaStorageKey?: string;
       filename?: string;
+      buttonParams?: TemplateButtonValue[];
       /** Per-card media, variables and button values for a carousel template. */
       carouselCards?: CarouselSendCard[];
     }

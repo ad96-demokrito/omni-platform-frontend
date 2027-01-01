@@ -1,6 +1,7 @@
 import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
-import type { CarouselSendCard, TemplateMessage, WhatsAppTemplate } from '../types';
+import type { CarouselSendCard, TemplateButtonValue, TemplateMessage, WhatsAppTemplate } from '../types';
 import { buildInitialSendCards, getCarouselComponent, validateSendCards } from './carousel-template';
+import { createButtonValues, getButtonValuesError } from './template-button-values';
 
 /** Used when a contact has no name; the person can change or remove it. */
 const DEFAULT_NAME_VALUE = '{{name|there}}';
@@ -10,6 +11,7 @@ export interface TemplateDraft {
   template: WhatsAppTemplate;
   params: Record<string, string>;
   media: TemplateMediaValue;
+  buttonParams: TemplateButtonValue[];
   carouselCards: CarouselSendCard[];
 }
 
@@ -36,6 +38,7 @@ export function createTemplateDraft(template: WhatsAppTemplate): TemplateDraft {
     template,
     params: Object.fromEntries(variablesIn(body?.text).map((key) => [key, key === '1' ? DEFAULT_NAME_VALUE : ''])),
     media: {},
+    buttonParams: createButtonValues(template),
     carouselCards: getCarouselComponent(template) ? buildInitialSendCards(template) : [],
   };
 }
@@ -48,10 +51,12 @@ export function getTemplateDraftError(draft: TemplateDraft): string | null {
   }
   const missing = Object.keys(draft.params).find((key) => !draft.params[key].trim());
   if (missing) return `Enter a value or choose a contact field for {{${missing}}}`;
+  const buttonError = getButtonValuesError(draft.template, draft.buttonParams);
+  if (buttonError) return buttonError;
   return getCarouselComponent(draft.template) ? validateSendCards(draft.template, draft.carouselCards) : null;
 }
 
-export function toTemplateMessage({ template, params, media, carouselCards }: TemplateDraft): TemplateMessage {
+export function toTemplateMessage({ template, params, media, buttonParams, carouselCards }: TemplateDraft): TemplateMessage {
   const headerType = getFillableHeader(template);
   return {
     name: template.name,
@@ -63,6 +68,7 @@ export function toTemplateMessage({ template, params, media, carouselCards }: Te
       mediaStorageKey: media.mediaStorageKey || undefined,
       filename: headerType === 'DOCUMENT' ? media.filename || undefined : undefined,
     }),
+    ...(buttonParams.length > 0 && { buttonParams }),
     ...(carouselCards.length > 0 && { carouselCards }),
   };
 }

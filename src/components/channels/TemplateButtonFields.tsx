@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ButtonFormState } from '../../utils/template-buttons';
+import { COPY_CODE_MAX } from '../../utils/template-rules';
 
 interface TemplateButtonFieldsProps {
   button: ButtonFormState;
@@ -46,12 +47,13 @@ export const TemplateButtonFields: React.FC<TemplateButtonFieldsProps> = ({ butt
     {button.type === 'COPY_CODE' && (
       <div className="space-y-1">
         <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-          Coupon / Offer Code
+          Coupon / Offer Code (Max {COPY_CODE_MAX} chars)
         </label>
         <input
           type="text"
           value={button.code || ''}
           onChange={(e) => onChange({ code: e.target.value })}
+          maxLength={COPY_CODE_MAX}
           placeholder="e.g. SUMMER2026"
           className={`${INPUT_CLASS} font-mono`}
           required
@@ -63,7 +65,7 @@ export const TemplateButtonFields: React.FC<TemplateButtonFieldsProps> = ({ butt
       <>
         <div className="space-y-1 sm:col-span-2">
           <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-            Website URL (supports {'{{1}}'} for dynamic links)
+            Website URL (may end with {'{{1}}'})
           </label>
           <input
             type="text"
@@ -78,13 +80,13 @@ export const TemplateButtonFields: React.FC<TemplateButtonFieldsProps> = ({ butt
         {button.url?.includes('{{1}}') && (
           <div className="space-y-1 sm:col-span-2 bg-primary-50/50 dark:bg-primary-950/20 p-2 rounded-md border border-primary-200/50 dark:border-primary-800/40">
             <label className="block text-[10.5px] font-semibold text-primary-900 dark:text-primary-200">
-              Sample URL for Meta Review <span className="text-rose-500">*</span>
+              Sample value for {'{{1}}'}, for Meta's review <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               value={button.urlSample || ''}
               onChange={(e) => onChange({ urlSample: e.target.value })}
-              placeholder="https://example.com/orders/12345"
+              placeholder="e.g. 12345"
               className="w-full px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-primary-300 dark:border-primary-700 rounded-md focus:ring-2 focus:ring-primary-500 text-slate-900 dark:text-white"
               required
             />

@@ -4,6 +4,7 @@ import type { WhatsAppTemplate } from '../../types';
 import { getCarouselComponent } from '../../utils/carousel-template';
 import { createTemplateDraft, getFillableHeader, templateKey, type TemplateDraft } from '../../utils/template-message';
 import { CarouselSendEditor } from '../common/CarouselSendEditor';
+import { TemplateButtonValueFields } from '../common/TemplateButtonValueFields';
 import { TemplateMediaUploader } from '../common/TemplateMediaUploader';
 import { Spinner } from '../common/Tabs';
 import { TemplatePreview } from './TemplatePreview';
@@ -125,6 +126,15 @@ export const TemplateMessageEditor: React.FC<TemplateMessageEditorProps> = ({
                 ))}
               </div>
             )}
+
+            <TemplateButtonValueFields
+              id={id}
+              template={draft.template}
+              value={draft.buttonParams}
+              onChange={(buttonParams) => onChange({ ...draft, buttonParams })}
+              attributeKeys={attributeKeys}
+              disabled={disabled}
+            />
 
             {getCarouselComponent(draft.template) && (
               <CarouselSendEditor

@@ -64,6 +64,7 @@ import type {
   IntentClassification,
   WhatsAppTemplate,
   CarouselSendCard,
+  TemplateButtonValue,
 } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Badge } from '../components/common/Badge';
@@ -84,6 +85,8 @@ import { isTemplateSendable } from '../lib/whatsapp-health';
 import { MEDIA_ACCEPT, validateMediaFile } from '../utils/media-limits';
 import { channelLabel } from '../utils/channel-label';
 import { TemplateMediaUploader, TemplateMediaValue } from '../components/common/TemplateMediaUploader';
+import { TemplateButtonValueFields } from '../components/common/TemplateButtonValueFields';
+import { createButtonValues, getButtonValuesError } from '../utils/template-button-values';
 import { CarouselSendEditor } from '../components/common/CarouselSendEditor';
 import {
   buildInitialSendCards,
@@ -207,6 +210,7 @@ export const InboxPage: React.FC = () => {
   const [templateParams, setTemplateParams] = useState<Record<string, string>>({});
   const [templateMedia, setTemplateMedia] = useState<TemplateMediaValue>({});
   const [carouselCards, setCarouselCards] = useState<CarouselSendCard[]>([]);
+  const [buttonParams, setButtonParams] = useState<TemplateButtonValue[]>([]);
   const [isSendingTemplate, setIsSendingTemplate] = useState(false);
 
   // Modals
@@ -888,6 +892,7 @@ export const InboxPage: React.FC = () => {
 
     setTemplateParams(newParams);
     setTemplateMedia({});
+    setButtonParams(createButtonValues(tpl));
     setCarouselCards(getCarouselComponent(tpl) ? buildInitialSendCards(tpl) : []);
   };
 
@@ -916,6 +921,12 @@ export const InboxPage: React.FC = () => {
       }
     }
 
+    const buttonError = getButtonValuesError(selectedTemplate, buttonParams);
+    if (buttonError) {
+      showToast(buttonError, 'error');
+      return;
+    }
+
     setIsSendingTemplate(true);
 
     try {
@@ -927,6 +938,7 @@ export const InboxPage: React.FC = () => {
         headerValue: finalHeaderValue,
         mediaStorageKey: templateMedia.mediaStorageKey,
         filename: templateMedia.filename,
+        buttonParams: buttonParams.length > 0 ? buttonParams : undefined,
         carouselCards: isCarouselTemplate ? carouselCards : undefined,
       });
 
@@ -2696,6 +2708,14 @@ export const InboxPage: React.FC = () => {
                       </div>
                     </div>
                   )}
+
+                  <TemplateButtonValueFields
+                    id="inbox-template"
+                    template={selectedTemplate}
+                    value={buttonParams}
+                    onChange={setButtonParams}
+                    disabled={isSendingTemplate}
+                  />
 
                   {getCarouselComponent(selectedTemplate) && (
                     <CarouselSendEditor
