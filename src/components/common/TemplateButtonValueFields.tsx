@@ -12,6 +12,7 @@ interface TemplateButtonValueFieldsProps {
   onChange: (value: TemplateButtonValue[]) => void;
   /** Offers contact fields. Leave out when sending to one person. */
   attributeKeys?: string[];
+  fieldDefaults?: Record<string, string>;
   disabled?: boolean;
 }
 
@@ -22,6 +23,7 @@ export const TemplateButtonValueFields: React.FC<TemplateButtonValueFieldsProps>
   value,
   onChange,
   attributeKeys,
+  fieldDefaults,
   disabled,
 }) => {
   const specs = getButtonValueSpecs(template);
@@ -42,7 +44,7 @@ export const TemplateButtonValueFields: React.FC<TemplateButtonValueFieldsProps>
         return (
           <div key={index} className="space-y-1">
             {attributeKeys ? (
-              <TemplateValueInput {...field} onChange={setParam} attributeKeys={attributeKeys} />
+              <TemplateValueInput {...field} onChange={setParam} attributeKeys={attributeKeys} fieldDefaults={fieldDefaults} />
             ) : (
               <Input {...field} onChange={(e) => setParam(e.target.value)} className="text-xs py-1.5" />
             )}

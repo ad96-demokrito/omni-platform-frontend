@@ -20,6 +20,7 @@ import {
   BarChart3,
   LifeBuoy,
   BookOpen,
+  FileText,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { cn, getUserInitials } from '../../lib/utils';
@@ -39,6 +40,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
     { name: 'Flow Builder', href: '/flows', icon: Workflow },
     { name: 'Contacts', href: '/contacts', icon: Users },
     { name: 'Campaigns', href: '/campaigns', icon: Megaphone },
+    { name: 'Templates', href: '/templates', icon: FileText },
     { name: 'Deals & CRM', href: '/deals', icon: KanbanSquare },
     { name: 'Products', href: '/products', icon: Package },
     { name: 'Orders', href: '/orders', icon: ShoppingBag },

@@ -6,7 +6,7 @@ import type {
   WhatsAppTemplate,
 } from '../types';
 import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
-import { ButtonFormState, createButtonState } from './template-buttons';
+import { ButtonFormState, buttonFromComponent, createButtonState } from './template-buttons';
 
 /**
  * Form state, validation and Meta payload mapping for media-card carousel templates.
@@ -91,6 +91,45 @@ export function withButtonLayout(
       ),
     })),
   };
+}
+
+/** The reverse of `buildCarouselComponent`; also reads what Meta returns. */
+export function carouselFromComponent(comp: TemplateComponent): CarouselFormState {
+  const cards = (comp.cards ?? []).map((card) => {
+    const part = (type: string) => card.components?.find((c) => upper(c.type) === type);
+    const header = part('HEADER');
+    const body = part('BODY');
+    const form: CarouselCardForm = {
+      ...createCarouselCard([]),
+      media: mediaFromHeader(header),
+      bodyText: body?.text ?? '',
+      bodySamples: samplesFrom(body),
+      buttons: (part('BUTTONS')?.buttons ?? []).map(buttonFromComponent),
+    };
+    return { format: upper(header?.format), body, form };
+  });
+  if (cards.length === 0) return createInitialCarouselState();
+  return {
+    mediaType: cards[0].format === 'VIDEO' ? 'VIDEO' : 'IMAGE',
+    includeCardBody: cards.some((card) => card.body),
+    buttonLayout: cards[0].form.buttons.map((button) => button.type as CarouselButtonType),
+    cards: cards.map((card) => card.form),
+  };
+}
+
+/** A media header's sample file, as the uploader shows it. */
+export function mediaFromHeader(header: TemplateComponent | undefined): TemplateMediaValue {
+  return {
+    headerValue: header?.example?.header_handle?.[0] || undefined,
+    mediaStorageKey: header?.mediaStorageKey,
+    filename: header?.filename,
+  };
+}
+
+/** Body samples by variable number. */
+export function samplesFrom(body: TemplateComponent | undefined): Record<string, string> {
+  const row = body?.example?.body_text?.[0] ?? [];
+  return Object.fromEntries(extractVariables(body?.text ?? '').map((variable, i) => [variable, row[i] ?? '']));
 }
 
 function substituteSamples(text: string, samples: Record<string, string>): string {
@@ -186,6 +225,7 @@ export function buildCarouselComponent(state: CarouselFormState): TemplateCompon
         example: { header_handle: [card.media.headerValue || ''] },
       };
       if (card.media.mediaStorageKey) header.mediaStorageKey = card.media.mediaStorageKey;
+      if (card.media.filename) header.filename = card.media.filename;
 
       const components: TemplateComponent[] = [header];
       if (state.includeCardBody) {
@@ -193,7 +233,7 @@ export function buildCarouselComponent(state: CarouselFormState): TemplateCompon
         const body: TemplateComponent = { type: 'BODY', text };
         const variables = extractVariables(text);
         if (variables.length > 0) {
-          body.example = { body_text: [variables.map((v) => card.bodySamples[v]?.trim() || `Sample ${v}`)] };
+          body.example = { body_text: [variables.map((v) => card.bodySamples[v]?.trim() ?? '')] };
         }
         components.push(body);
       }

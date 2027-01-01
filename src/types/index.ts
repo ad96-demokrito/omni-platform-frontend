@@ -202,11 +202,51 @@ export interface CarouselSendCard {
   mediaUrl?: string;
 }
 
-export interface CreateWhatsAppTemplatePayload {
+/** What a person writes in a template draft. */
+export interface TemplateDraftContent {
   name: string;
   language: string;
-  category: 'MARKETING' | 'UTILITY' | 'AUTHENTICATION' | string;
+  category: 'MARKETING' | 'UTILITY';
   components: TemplateComponent[];
+  /** Where the values come from; empty while nobody chose them. */
+  setup: TemplateMessage | Record<string, never>;
+}
+
+export interface TemplateDraftSummary {
+  id: string;
+  channelId: string;
+  name: string;
+  language: string;
+  category: 'MARKETING' | 'UTILITY';
+  /** `submitting` with a `lastError`: WhatsApp never answered, so the template may or may not exist. */
+  status: 'draft' | 'submitting' | 'submitted';
+  /** Goes up with every save; saving an older one is refused. */
+  version: number;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export type SavedTemplateDraft = TemplateDraftSummary & TemplateDraftContent;
+
+/** A contact field that a template value can use. */
+export interface ContactField {
+  /** Null while nobody gave the field a name or default. */
+  id: string | null;
+  key: string;
+  label: string;
+  /** Written when a contact has no value; contacts themselves are not changed. */
+  defaultValue: string | null;
+  builtIn: boolean;
+}
+
+export interface ContactFieldCoverage {
+  total: number;
+  withValue: Record<string, number>;
+}
+
+export interface FlowReference {
+  id: string;
+  name: string;
 }
 
 export interface UploadMediaResult {
@@ -233,6 +273,12 @@ export interface WhatsAppTemplate {
   rejected_reason?: string | null;
   /** Set when Meta moved the template to another category. */
   previous_category?: string | null;
+  /** Where the values come from, as saved by this workspace (plan/034). */
+  setup?: TemplateMessage | null;
+  /** The same with the fields' defaults filled in, for sending. */
+  resolvedSetup?: TemplateMessage | null;
+  /** What the setup lacks after the template changed on WhatsApp. */
+  setupMissing?: string | null;
   [key: string]: any;
 }
 

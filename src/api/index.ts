@@ -11,7 +11,13 @@ import type {
   OnboardingCapacity,
   WhatsAppTemplate,
   WhatsAppHealthEventsResponse,
-  CreateWhatsAppTemplatePayload,
+  ContactField,
+  ContactFieldCoverage,
+  FlowReference,
+  SavedTemplateDraft,
+  TemplateDraftContent,
+  TemplateDraftSummary,
+  TemplateMessage,
   Contact,
   ColumnMapping,
   SpreadsheetPreview,
@@ -109,6 +115,11 @@ export const authApi = {
 };
 
 // ==================== CHANNELS API ====================
+type TemplateReference = Pick<WhatsAppTemplate, 'name' | 'language'>;
+
+const setupPath = (channelId: string, { name, language }: TemplateReference) =>
+  `/channels/${channelId}/templates/${encodeURIComponent(name)}/${encodeURIComponent(language || 'en')}/setup`;
+
 export const channelsApi = {
   list: () => apiClient.get<Channel[]>('/channels'),
 
@@ -133,17 +144,61 @@ export const channelsApi = {
   getTemplates: (channelId: string) =>
     apiClient.get<WhatsAppTemplate[]>(`/channels/${channelId}/templates`),
 
-  createTemplate: (
-    channelId: string,
-    data: CreateWhatsAppTemplatePayload
-  ) => apiClient.post<WhatsAppTemplate>(`/channels/${channelId}/templates`, data),
-
   deleteTemplate: (channelId: string, name: string) =>
     apiClient.delete<void>(`/channels/${channelId}/templates/${encodeURIComponent(name)}`),
+
+  /** Saves where the template's values come from, for every later use. */
+  saveTemplateSetup: (channelId: string, template: TemplateReference, setup: TemplateMessage) =>
+    apiClient.put<WhatsAppTemplate>(setupPath(channelId, template), setup),
+
+  /** The values of the last campaign that used the template. */
+  suggestTemplateSetup: (channelId: string, template: TemplateReference) =>
+    apiClient.get<{ suggestion: TemplateMessage | null }>(`${setupPath(channelId, template)}/suggestion`),
+
+  /** Published flows that a changed setup reaches at once. */
+  getTemplateSetupUsage: (channelId: string, template: TemplateReference) =>
+    apiClient.get<{ flows: FlowReference[] }>(`${setupPath(channelId, template)}/usage`),
 
   /** Recent quality / status / template changes for one number (newest first). */
   getHealthEvents: (channelId: string, params?: { limit?: number; offset?: number }) =>
     apiClient.get<WhatsAppHealthEventsResponse>(`/channels/${channelId}/health/events`, params),
+};
+
+// ==================== TEMPLATE DRAFTS API ====================
+export const templateDraftsApi = {
+  list: (channelId: string) => apiClient.get<TemplateDraftSummary[]>('/template-drafts', { channelId }),
+
+  get: (id: string) => apiClient.get<SavedTemplateDraft>(`/template-drafts/${id}`),
+
+  create: (channelId: string, content: Partial<TemplateDraftContent> = {}) =>
+    apiClient.post<SavedTemplateDraft>('/template-drafts', { channelId, ...content }),
+
+  /** Refused with `DRAFT_CHANGED` when `version` is not the latest one. */
+  save: (id: string, version: number, content: TemplateDraftContent) =>
+    apiClient.patch<SavedTemplateDraft>(`/template-drafts/${id}`, { version, ...content }),
+
+  delete: (id: string) => apiClient.delete<void>(`/template-drafts/${id}`),
+
+  submit: (id: string, version: number) =>
+    apiClient.post<{ draft: SavedTemplateDraft }>(`/template-drafts/${id}/submit`, { version }),
+};
+
+// ==================== CONTACT FIELDS API ====================
+export const contactFieldsApi = {
+  list: () => apiClient.get<ContactField[]>('/contact-fields'),
+
+  create: (data: { key: string; label?: string; defaultValue?: string | null }) =>
+    apiClient.post<ContactField>('/contact-fields', data),
+
+  update: (id: string, data: { label?: string; defaultValue?: string | null }) =>
+    apiClient.patch<ContactField>(`/contact-fields/${id}`, data),
+
+  /** How many contacts of a channel have a value (at most 20 keys). */
+  getCoverage: (channelId: string, keys: string[]) =>
+    apiClient.get<ContactFieldCoverage>('/contact-fields/coverage', { channelId, keys: keys.join(',') }),
+
+  /** Published flows that a changed default reaches at once. */
+  getUsage: (key: string) => apiClient.get<{ flows: FlowReference[] }>('/contact-fields/usage', { key }),
 };
 
 // ==================== WHATSAPP ONBOARDING API ====================

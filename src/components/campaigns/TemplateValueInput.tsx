@@ -12,6 +12,8 @@ interface TemplateValueInputProps {
   onChange: (value: string) => void;
   /** Custom contact fields of this workspace. */
   attributeKeys: string[];
+  /** Defaults by contact field, used when the contact has no value and no other text is given here. */
+  fieldDefaults?: Record<string, string>;
   disabled?: boolean;
 }
 
@@ -22,6 +24,7 @@ export const TemplateValueInput: React.FC<TemplateValueInputProps> = ({
   value,
   onChange,
   attributeKeys,
+  fieldDefaults,
   disabled,
 }) => {
   const fields = Array.from(new Set([...BUILT_IN_FIELDS, ...attributeKeys.filter((key) => /^\w+$/.test(key))]));
@@ -30,6 +33,11 @@ export const TemplateValueInput: React.FC<TemplateValueInputProps> = ({
     const cleanFallback = fallback.replace(/[{}|]/g, '');
     onChange(cleanFallback ? `{{${field}|${cleanFallback}}}` : `{{${field}}}`);
   };
+
+  const fieldDefault = match && fieldDefaults?.[match[1].split('.').pop() ?? ''];
+  const emptyNote = fieldDefault
+    ? `Contacts without a value for ${match[1]} get the default “${fieldDefault}”.`
+    : match && `Contacts without a value for ${match[1]} will not be messaged.`;
 
   return (
     <div className="space-y-1.5">
@@ -69,7 +77,7 @@ export const TemplateValueInput: React.FC<TemplateValueInputProps> = ({
           value={match[2] ?? ''}
           onChange={(e) => setField(match[1], e.target.value)}
           placeholder={`If ${match[1]} is empty, write (for example "there")`}
-          helperText={match[2]?.trim() ? undefined : `Contacts without a value for ${match[1]} will not be messaged.`}
+          helperText={match[2]?.trim() ? undefined : emptyNote ?? undefined}
           className="text-xs py-1.5"
           disabled={disabled}
         />

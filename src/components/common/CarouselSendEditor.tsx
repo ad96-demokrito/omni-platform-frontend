@@ -3,6 +3,7 @@ import { CornerDownLeft } from 'lucide-react';
 import { TemplateMediaUploader, TemplateMediaValue } from './TemplateMediaUploader';
 import type { CarouselSendCard, WhatsAppTemplate } from '../../types';
 import { getCarouselCardSpecs } from '../../utils/carousel-template';
+import { TemplateValueInput } from '../campaigns/TemplateValueInput';
 
 interface CarouselSendEditorProps {
   template: WhatsAppTemplate;
@@ -11,11 +12,44 @@ interface CarouselSendEditorProps {
   onChange: (cards: CarouselSendCard[]) => void;
   /** Campaigns and flows accept {{variables}} (filled per contact); the inbox sends to one person. */
   allowVariables?: boolean;
+  /** Offers contact fields for the values. */
+  attributeKeys?: string[];
+  fieldDefaults?: Record<string, string>;
   disabled?: boolean;
 }
 
 const INPUT_CLASS =
   'w-full text-xs rounded-lg border border-gray-200 dark:border-gray-700 px-2.5 py-1.5 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-primary-500 disabled:opacity-60';
+
+interface CardValueInputProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  attributeKeys?: string[];
+  fieldDefaults?: Record<string, string>;
+  disabled: boolean;
+}
+
+/** One value of a card: text, or also a contact field when fields are offered. */
+const CardValueInput: React.FC<CardValueInputProps> = ({ attributeKeys, fieldDefaults, placeholder, ...field }) => {
+  if (attributeKeys) return <TemplateValueInput {...field} attributeKeys={attributeKeys} fieldDefaults={fieldDefaults} />;
+  return (
+    <div>
+      <label htmlFor={field.id} className="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-0.5">
+        {field.label}
+      </label>
+      <input
+        {...field}
+        type="text"
+        placeholder={placeholder}
+        onChange={(e) => field.onChange(e.target.value)}
+        className={INPUT_CLASS}
+      />
+    </div>
+  );
+};
 
 /** Collects what a carousel template needs at send time: each card's media, body values and link values. */
 export const CarouselSendEditor: React.FC<CarouselSendEditorProps> = ({
@@ -23,6 +57,8 @@ export const CarouselSendEditor: React.FC<CarouselSendEditorProps> = ({
   value,
   onChange,
   allowVariables = false,
+  attributeKeys,
+  fieldDefaults,
   disabled = false,
 }) => {
   const specs = useMemo(() => getCarouselCardSpecs(template), [template]);
@@ -78,23 +114,21 @@ export const CarouselSendEditor: React.FC<CarouselSendEditorProps> = ({
                   {spec.bodyText}
                 </p>
                 {Array.from({ length: spec.bodyVariableCount }, (_, v) => (
-                  <div key={v}>
-                    <label className="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-0.5">
-                      Variable {'{{' + (v + 1) + '}}'}
-                    </label>
-                    <input
-                      type="text"
-                      disabled={disabled}
-                      placeholder={allowVariables ? `Value or {{name}} for {{${v + 1}}}` : `Value for {{${v + 1}}}`}
-                      value={card.bodyParams?.[v] ?? ''}
-                      onChange={(e) => {
-                        const bodyParams = [...(card.bodyParams ?? [])];
-                        bodyParams[v] = e.target.value;
-                        updateCard(index, { bodyParams });
-                      }}
-                      className={INPUT_CLASS}
-                    />
-                  </div>
+                  <CardValueInput
+                    key={v}
+                    id={`card-${index}-value-${v}`}
+                    label={`Card ${index + 1}, value for {{${v + 1}}}`}
+                    value={card.bodyParams?.[v] ?? ''}
+                    onChange={(param) => {
+                      const bodyParams = [...(card.bodyParams ?? [])];
+                      bodyParams[v] = param;
+                      updateCard(index, { bodyParams });
+                    }}
+                    placeholder={allowVariables ? `Value or {{name}} for {{${v + 1}}}` : `Value for {{${v + 1}}}`}
+                    attributeKeys={attributeKeys}
+                    fieldDefaults={fieldDefaults}
+                    disabled={disabled}
+                  />
                 ))}
               </div>
             )}
@@ -102,25 +136,21 @@ export const CarouselSendEditor: React.FC<CarouselSendEditorProps> = ({
             {urlButtons.map((button) => {
               const label = spec.buttons.find((b) => b.index === button.index)?.text || 'Website button';
               return (
-                <div key={button.index}>
-                  <label className="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-0.5">
-                    Link value for “{label}”
-                  </label>
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    placeholder="Text added to the end of the button link"
-                    value={button.param ?? ''}
-                    onChange={(e) =>
-                      updateCard(index, {
-                        buttons: (card.buttons ?? []).map((b) =>
-                          b.index === button.index ? { ...b, param: e.target.value } : b
-                        ),
-                      })
-                    }
-                    className={INPUT_CLASS}
-                  />
-                </div>
+                <CardValueInput
+                  key={button.index}
+                  id={`card-${index}-button-${button.index}`}
+                  label={`Card ${index + 1}, link value for “${label}”`}
+                  value={button.param ?? ''}
+                  onChange={(param) =>
+                    updateCard(index, {
+                      buttons: (card.buttons ?? []).map((b) => (b.index === button.index ? { ...b, param } : b)),
+                    })
+                  }
+                  placeholder="Text added to the end of the button link"
+                  attributeKeys={attributeKeys}
+                  fieldDefaults={fieldDefaults}
+                  disabled={disabled}
+                />
               );
             })}
 

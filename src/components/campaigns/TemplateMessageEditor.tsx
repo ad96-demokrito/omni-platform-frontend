@@ -1,14 +1,10 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { WhatsAppTemplate } from '../../types';
-import { getCarouselComponent } from '../../utils/carousel-template';
-import { createTemplateDraft, getFillableHeader, templateKey, type TemplateDraft } from '../../utils/template-message';
-import { CarouselSendEditor } from '../common/CarouselSendEditor';
-import { TemplateButtonValueFields } from '../common/TemplateButtonValueFields';
-import { TemplateMediaUploader } from '../common/TemplateMediaUploader';
+import { createTemplateDraft, templateKey, type TemplateDraft } from '../../utils/template-message';
 import { Spinner } from '../common/Tabs';
 import { TemplatePreview } from './TemplatePreview';
-import { TemplateValueInput } from './TemplateValueInput';
+import { TemplateValueFields } from './TemplateValueFields';
 
 interface TemplateMessageEditorProps {
   /** Unique on the page; prefixes the ids of the fields. */
@@ -52,9 +48,6 @@ export const TemplateMessageEditor: React.FC<TemplateMessageEditorProps> = ({
     );
   }
 
-  const headerType = draft && getFillableHeader(draft.template);
-  const variables = draft ? Object.keys(draft.params) : [];
-
   return (
     <div className="space-y-5">
       <div className="space-y-1.5">
@@ -84,68 +77,13 @@ export const TemplateMessageEditor: React.FC<TemplateMessageEditorProps> = ({
 
       {draft && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <div className="space-y-4">
-            {headerType === 'TEXT' && (
-              <TemplateValueInput
-                id={`${id}-header`}
-                label="Header value"
-                value={draft.media.headerValue ?? ''}
-                onChange={(headerValue) => onChange({ ...draft, media: { headerValue } })}
-                attributeKeys={attributeKeys}
-                disabled={disabled}
-              />
-            )}
-            {headerType && headerType !== 'TEXT' && (
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <TemplateMediaUploader
-                  key={templateKey(draft.template)}
-                  headerType={headerType}
-                  value={draft.media}
-                  onChange={(media) => onChange({ ...draft, media })}
-                  allowVariables
-                  disabled={disabled}
-                  label={`Header ${headerType.toLowerCase()}`}
-                  description={`Upload a file or enter the ${headerType.toLowerCase()} URL.`}
-                />
-              </div>
-            )}
-
-            {variables.length > 0 && (
-              <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
-                <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Template values</h4>
-                {variables.map((key) => (
-                  <TemplateValueInput
-                    key={key}
-                    id={`${id}-value-${key}`}
-                    label={`Value for {{${key}}}`}
-                    value={draft.params[key]}
-                    onChange={(value) => onChange({ ...draft, params: { ...draft.params, [key]: value } })}
-                    attributeKeys={attributeKeys}
-                    disabled={disabled}
-                  />
-                ))}
-              </div>
-            )}
-
-            <TemplateButtonValueFields
-              id={id}
-              template={draft.template}
-              value={draft.buttonParams}
-              onChange={(buttonParams) => onChange({ ...draft, buttonParams })}
-              attributeKeys={attributeKeys}
-              disabled={disabled}
-            />
-
-            {getCarouselComponent(draft.template) && (
-              <CarouselSendEditor
-                template={draft.template}
-                value={draft.carouselCards}
-                onChange={(carouselCards) => onChange({ ...draft, carouselCards })}
-                allowVariables
-                disabled={disabled}
-              />
-            )}
-          </div>
+          <TemplateValueFields
+            id={id}
+            draft={draft}
+            onChange={onChange}
+            attributeKeys={attributeKeys}
+            disabled={disabled}
+          />
 
           <TemplatePreview draft={draft} />
         </div>

@@ -23,6 +23,9 @@ const ContactsPage = lazyPage(() => import('./pages/ContactsPage'), 'ContactsPag
 const CampaignsPage = lazyPage(() => import('./pages/CampaignsPage'), 'CampaignsPage');
 const CampaignDetailsPage = lazyPage(() => import('./pages/CampaignDetailsPage'), 'CampaignDetailsPage');
 const NewCampaignPage = lazyPage(() => import('./pages/NewCampaignPage'), 'NewCampaignPage');
+const TemplatesPage = lazyPage(() => import('./pages/TemplatesPage'), 'TemplatesPage');
+const TemplateDraftPage = lazyPage(() => import('./pages/TemplateDraftPage'), 'TemplateDraftPage');
+const TemplateSetupPage = lazyPage(() => import('./pages/TemplateSetupPage'), 'TemplateSetupPage');
 const DealsPage = lazyPage(() => import('./pages/DealsPage'), 'DealsPage');
 const ProductsPage = lazyPage(() => import('./pages/ProductsPage'), 'ProductsPage');
 const OrdersPage = lazyPage(() => import('./pages/OrdersPage'), 'OrdersPage');
@@ -157,6 +160,9 @@ function AppRoutes() {
           <Route path="campaigns" element={<CampaignsPage />} />
           <Route path="campaigns/new" element={<NewCampaignPage />} />
           <Route path="campaigns/:id" element={<CampaignDetailsPage />} />
+          <Route path="templates" element={<TemplatesPage />} />
+          <Route path="templates/setup" element={<TemplateSetupPage />} />
+          <Route path="templates/drafts/:id" element={<TemplateDraftPage />} />
           <Route path="deals" element={<DealsPage />} />
           <Route path="products" element={<ProductsPage />} />
           <Route path="orders" element={<OrdersPage />} />

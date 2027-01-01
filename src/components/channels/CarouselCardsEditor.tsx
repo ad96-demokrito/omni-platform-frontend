@@ -206,7 +206,7 @@ export const CarouselCardsEditor: React.FC<CarouselCardsEditorProps> = ({ value,
               allowVariables={false}
               isReviewSample
               label={`Card ${index + 1} sample ${mediaType.toLowerCase()}`}
-              description="Meta needs a sample file to review the template. You choose the real media each time you send."
+              description="Meta needs a sample file to review the template. Choose the files to send under “Values”."
             />
 
             {includeCardBody && (

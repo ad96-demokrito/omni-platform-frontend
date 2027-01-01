@@ -1784,11 +1784,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-gray-900">Template Review, Status &amp; Deletion</h3>
-                  <p className="text-xs text-gray-500">Manage templates from the channel’s template list on the Channels page.</p>
+                  <p className="text-xs text-gray-500">Write templates, send them for review and choose their values on the Templates page.</p>
                 </div>
               </div>
               <ul className="space-y-1.5 text-xs text-gray-700 leading-relaxed list-disc list-inside">
-                <li>New templates go to Meta for review. Only <strong>approved</strong> templates can be sent.</li>
+                <li>A new template is a <strong>draft</strong> that saves by itself. It goes to Meta only when you press <strong>Send for review</strong>. Only <strong>approved</strong> templates can be sent.</li>
+                <li>Under <strong>Values</strong>, choose once where <code>{'{{1}}'}</code>, <code>{'{{2}}'}</code> … come from: a contact field or fixed text. The page shows how many contacts have a value. A default is used for the others; the contacts themselves are not changed.</li>
+                <li>Templates that are already approved have <strong>Set up values</strong>. It starts with the values of the last campaign that used the template, and needs no new review.</li>
                 <li>When Meta approves, rejects, pauses or disables a template, you see a notice such as <em>"Template … is now approved"</em> and the list refreshes. This needs the <code>message_template_status_update</code> webhook field to be subscribed (Embedded Signup does it for you).</li>
                 <li>Use the trash icon (<em>"Delete template"</em>) to remove a template. This deletes it in every language, and WhatsApp does not allow reusing that name for 30 days. Owner or Admin only.</li>
                 <li>Status changes and deletions are written to your workspace audit log.</li>
