@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { AlertCircle, Bold, Code, FileText, Italic, Plus, Strikethrough } from 'lucide-react';
+import { AlertCircle, Bold, Code, Italic, Plus, Strikethrough } from 'lucide-react';
 import { extractVariables } from '../../utils/carousel-template';
 import type { TemplateFormState } from '../../utils/template-form';
 import { getBodyTextError } from '../../utils/template-rules';
@@ -43,8 +43,8 @@ export const TemplateBodySection: React.FC<TemplateBodySectionProps> = ({ form, 
 
   return (
     <TemplateSection
-      title="Body"
-      icon={<FileText className="w-4 h-4 text-emerald-500" />}
+      title="Message"
+      description="The main text. Use a variable such as {{1}} for what differs per customer, for example the name."
       aside={`${bodyText.length} / ${BODY_MAX}`}
     >
       <div className="flex flex-wrap items-center gap-1 bg-gray-100 p-1.5 rounded-lg">
@@ -77,7 +77,7 @@ export const TemplateBodySection: React.FC<TemplateBodySectionProps> = ({ form, 
       <textarea
         ref={textareaRef}
         aria-label="Body text"
-        rows={5}
+        rows={7}
         maxLength={BODY_MAX}
         placeholder="Hello *{{1}}*! Your order #{{2}} has been confirmed."
         value={bodyText}
@@ -92,7 +92,7 @@ export const TemplateBodySection: React.FC<TemplateBodySectionProps> = ({ form, 
       )}
       {variables.length > 0 && (
         <div className="space-y-2 pt-3 border-t border-gray-100">
-          <p className="text-[11px] text-gray-500">
+          <p className="text-xs text-gray-500">
             Samples for Meta's review. They are filled in from the values you choose below, and you can change them.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

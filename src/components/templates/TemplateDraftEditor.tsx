@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, GalleryHorizontal, Info, Send, Trash2 } from 'lucide-react';
+import { ArrowLeft, Send, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { templateDraftsApi } from '../../api';
 import { ApiError } from '../../api/client';
@@ -9,7 +9,7 @@ import { useContactFields } from '../../hooks/useContactFields';
 import { useDraftAutosave, type SaveState } from '../../hooks/useDraftAutosave';
 import type { SavedTemplateDraft, WhatsAppTemplate } from '../../types';
 import { CAROUSEL_MAX_CARDS } from '../../utils/carousel-template';
-import { buildComponents, formFromDraft, getTemplateFormError, toDraftContent, toPreviewData, type TemplateFormState } from '../../utils/template-form';
+import { buildComponents, formFromDraft, getTemplateFormError, toDraftContent, toPreviewMessage, type TemplateFormState } from '../../utils/template-form';
 import { getTemplateDraftError, toTemplateMessage, type TemplateDraft } from '../../utils/template-message';
 import { fillFromSetup, followForm, toDraftSetup, withSamples } from '../../utils/template-setup';
 import { CarouselCardsEditor } from '../channels/CarouselCardsEditor';
@@ -133,7 +133,7 @@ export const TemplateDraftEditor: React.FC<TemplateDraftEditorProps> = ({ draft,
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Templates
           </Link>
-          <h1 className="text-xl font-bold text-gray-900 truncate">{form.name || 'Untitled draft'}</h1>
+          <h1 className="text-2xl font-bold text-gray-900 truncate">{form.name || 'Untitled draft'}</h1>
           <p className="text-xs text-gray-500">
             {channelName}
             {canManage && !isWaiting && <span role="status"> · {SAVE_LABEL[autosave.state]}</span>}
@@ -181,7 +181,7 @@ export const TemplateDraftEditor: React.FC<TemplateDraftEditorProps> = ({ draft,
           {form.isCarousel ? (
             <TemplateSection
               title="Cards"
-              icon={<GalleryHorizontal className="w-4 h-4 text-purple-500" />}
+              description="Customers swipe through these below the message."
               aside={`${form.carousel.cards.length} / ${CAROUSEL_MAX_CARDS}`}
             >
               <CarouselCardsEditor value={form.carousel} onChange={(carousel) => updateForm({ carousel })} />
@@ -190,7 +190,7 @@ export const TemplateDraftEditor: React.FC<TemplateDraftEditorProps> = ({ draft,
             <>
               <TemplateSection
                 title="Footer (optional)"
-                icon={<Info className="w-4 h-4 text-sky-500" />}
+                description="Small grey text under the message."
                 aside={`${form.footerText.length} / 60`}
               >
                 <input
@@ -215,7 +215,7 @@ export const TemplateDraftEditor: React.FC<TemplateDraftEditorProps> = ({ draft,
           />
         </fieldset>
         <aside aria-label="Preview" className="lg:col-span-5 lg:sticky lg:top-20">
-          <WhatsAppTemplateLivePreview data={toPreviewData(form, channelName)} />
+          <WhatsAppTemplateLivePreview message={toPreviewMessage(form)} businessName={channelName} />
         </aside>
       </div>
     </div>

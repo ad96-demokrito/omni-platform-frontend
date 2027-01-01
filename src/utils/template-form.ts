@@ -1,5 +1,5 @@
 import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
-import type { WhatsAppTemplatePreviewData } from '../components/channels/WhatsAppTemplateLivePreview';
+import type { WhatsAppMessageData } from '../components/common/WhatsAppMessage';
 import type {
   SavedTemplateDraft,
   TemplateCategory,
@@ -137,19 +137,24 @@ export function getTemplateFormError(form: TemplateFormState): string | null {
   return null;
 }
 
-export const toPreviewData = (form: TemplateFormState, businessName: string): WhatsAppTemplatePreviewData => ({
-  name: form.name,
-  category: form.isCarousel ? 'MARKETING' : form.category,
-  language: form.language,
-  headerType: form.isCarousel ? 'NONE' : form.headerType,
-  headerText: form.headerText,
-  headerSample: form.headerSample,
-  headerMediaUrl: form.headerMedia.headerValue,
-  headerFilename: form.headerMedia.filename,
-  bodyText: form.bodyText,
-  bodySamples: form.bodySamples,
-  footerText: form.isCarousel ? '' : form.footerText,
-  buttons: form.isCarousel ? [] : form.buttons,
-  carouselCards: form.isCarousel ? toPreviewCards(form.carousel) : undefined,
-  businessName,
-});
+const fillSamples = (text: string, samples: Record<string, string>): string =>
+  text.replace(/\{\{(\d+)\}\}/g, (variable, number: string) => samples[number]?.trim() || variable);
+
+/** The message as the customer sees it, with the samples filled in. */
+export const toPreviewMessage = (form: TemplateFormState): WhatsAppMessageData => {
+  const bodyText = fillSamples(form.bodyText, form.bodySamples);
+  if (form.isCarousel) return { bodyText, buttons: [], carouselCards: toPreviewCards(form.carousel) };
+  return {
+    headerType: form.headerType,
+    headerText: fillSamples(form.headerText, { 1: form.headerSample }),
+    headerMediaUrl: form.headerMedia.headerValue,
+    headerFilename: form.headerMedia.filename,
+    bodyText,
+    footerText: form.footerText,
+    buttons: form.buttons,
+  };
+};
+
+/** The same for a saved draft or a template of the WhatsApp account. */
+export const previewOfComponents = (components: TemplateComponent[] | undefined): WhatsAppMessageData =>
+  toPreviewMessage(formFromDraft({ name: '', language: '', category: 'MARKETING', components: components ?? [] }));

@@ -2,6 +2,7 @@ import React from 'react';
 import { CornerDownLeft, ExternalLink, Image as ImageIcon, Phone, Video } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { CarouselPreviewCard } from '../../utils/carousel-template';
+import { WhatsAppText } from './WhatsAppText';
 
 interface CarouselCardStripProps {
   cards: CarouselPreviewCard[];
@@ -65,7 +66,7 @@ export const CarouselCardStrip: React.FC<CarouselCardStripProps> = ({
 
           {card.bodyText !== undefined && (
             <p className="px-2.5 py-2 text-[11px] leading-snug whitespace-pre-wrap break-words text-slate-800 dark:text-slate-200">
-              {card.bodyText || <span className="text-slate-400 italic">Card text…</span>}
+              {card.bodyText ? <WhatsAppText text={card.bodyText} /> : <span className="text-slate-400 italic">Card text…</span>}
             </p>
           )}
 

@@ -214,6 +214,7 @@ export interface TemplateDraftContent {
 
 export interface TemplateDraftSummary {
   id: string;
+  components: TemplateComponent[];
   channelId: string;
   name: string;
   language: string;

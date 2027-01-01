@@ -1,5 +1,4 @@
 import React from 'react';
-import { UserRoundSearch } from 'lucide-react';
 import type { ContactFieldsState } from '../../hooks/useContactFields';
 import type { WhatsAppTemplate } from '../../types';
 import { getFillableHeader, type TemplateDraft } from '../../utils/template-message';
@@ -48,14 +47,11 @@ export const TemplateValuesSection: React.FC<TemplateValuesSectionProps> = ({
     [media, ...carouselCards].map((file) => file.mediaStorageKey).join();
   const canUseFiles = canEdit && filesOf(withFiles) !== filesOf(values);
   return (
-    <TemplateSection title="Values" icon={<UserRoundSearch className="w-4 h-4 text-amber-500" />}>
+    <TemplateSection title="Values" description="What is filled in for each customer. Choose once; you will not be asked again when you use this template.">
       {!needsValues(values.template) ? (
         <p className="text-xs text-gray-500">This template has nothing to fill in. Add a variable such as {'{{1}}'} to use contact fields.</p>
       ) : (
         <>
-          <p className="text-xs text-gray-600">
-            Choose once where each value comes from. You will not be asked again when you use this template.
-          </p>
           {canUseFiles && (
             <Button type="button" variant="outline" size="sm" onClick={() => onChange(withFiles)}>
               Send the sample files from above

@@ -1,20 +1,21 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Plus, Search, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FileText, Plus, Search } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { channelsApi, templateDraftsApi } from '../api';
-import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 import { Spinner, Tabs } from '../components/common/Tabs';
+import { DraftListItem } from '../components/templates/DraftListItem';
 import { TemplateListItem } from '../components/templates/TemplateListItem';
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
 import { useToast } from '../context/ToastContext';
 import { useRealtimeEvent } from '../hooks/useWebSocket';
-import { formatRelativeTime } from '../lib/utils';
+import { humanizeEnum } from '../lib/whatsapp-health';
 import type { Channel, RealtimeMessageEvent, TemplateDraftSummary, WhatsAppHealthAlert, WhatsAppTemplate } from '../types';
 import { channelDisplayLabel, pickDefaultChannel } from '../utils/channel-label';
 import { templateKey } from '../utils/template-message';
+import { languageLabel } from '../utils/template-rules';
 
 type TabId = 'drafts' | 'review' | 'approved' | 'rejected';
 
@@ -24,6 +25,8 @@ const TABS: { id: TabId; label: string; empty: string }[] = [
   { id: 'approved', label: 'Approved', empty: 'No approved templates yet.' },
   { id: 'rejected', label: 'Rejected or paused', empty: 'No rejected, paused or disabled templates.' },
 ];
+const GRID_CLASS = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5';
+const SELECT_CLASS = 'rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white';
 const IN_REVIEW = ['PENDING', 'IN_APPEAL'];
 
 const tabOf = (template: WhatsAppTemplate): TabId => {
@@ -31,6 +34,24 @@ const tabOf = (template: WhatsAppTemplate): TabId => {
   if (status === 'APPROVED') return 'approved';
   return IN_REVIEW.includes(status) ? 'review' : 'rejected';
 };
+
+/** The filters and the search apply to drafts and templates alike. */
+interface ListFilter {
+  query: string;
+  category: string;
+  language: string;
+}
+
+const matches = (item: TemplateDraftSummary | WhatsAppTemplate, { query, category, language }: ListFilter): boolean => {
+  if (category && item.category !== category) return false;
+  if (language && item.language !== language) return false;
+  const text = item.components?.find((component) => component.type === 'BODY')?.text;
+  return [item.name, item.category, text].some((value) => value?.toLowerCase().includes(query));
+};
+
+/** The different values in a list, for a filter. */
+const optionsOf = (values: (string | undefined)[]): string[] =>
+  [...new Set(values)].filter((value): value is string => Boolean(value)).sort();
 
 const messageOf = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
@@ -51,6 +72,8 @@ export const TemplatesPage: React.FC = () => {
   const [templatesError, setTemplatesError] = useState<string | null>(null);
   const [channelsError, setChannelsError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [language, setLanguage] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
   const wanted = searchParams.get('channel');
@@ -114,17 +137,20 @@ export const TemplatesPage: React.FC = () => {
     )
   );
 
-  const query = search.trim().toLowerCase();
-  const shownDrafts = drafts.filter((draft) => draft.name.toLowerCase().includes(query));
-  const shownTemplates = useMemo(
-    () =>
-      templates.filter((template) => {
-        if (tabOf(template) !== activeTab.id) return false;
-        const text = template.components?.find((component) => component.type === 'BODY')?.text;
-        return [template.name, template.category, text].some((value) => value?.toLowerCase().includes(query));
-      }),
-    [templates, activeTab.id, query]
-  );
+  const channel = channels?.find(({ id }) => id === channelId);
+  const channelName = channel ? channelDisplayLabel(channel) : '';
+  const all = [...drafts, ...templates];
+  const categories = optionsOf(all.map((item) => item.category));
+  const languages = optionsOf(all.map((item) => item.language));
+  // A choice that another channel does not have is no filter there
+  const filter: ListFilter = {
+    query: search.trim().toLowerCase(),
+    category: categories.includes(category) ? category : '',
+    language: languages.includes(language) ? language : '',
+  };
+  const isFiltered = Boolean(filter.query || filter.category || filter.language);
+  const shownDrafts = drafts.filter((draft) => matches(draft, filter));
+  const shownTemplates = templates.filter((template) => tabOf(template) === activeTab.id && matches(template, filter));
   const countOf = (tab: TabId) => (tab === 'drafts' ? drafts.length : templates.filter((t) => tabOf(t) === tab).length);
 
   /** Runs one change at a time; the buttons are off meanwhile. */
@@ -197,7 +223,7 @@ export const TemplatesPage: React.FC = () => {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Templates</h1>
-          <p className="text-xs text-gray-500 mt-1">
+          <p className="text-sm text-gray-500 mt-1">
             WhatsApp needs an approved template for campaigns and for messages after the 24-hour window.
           </p>
         </div>
@@ -213,7 +239,7 @@ export const TemplatesPage: React.FC = () => {
           aria-label="WhatsApp channel"
           value={channelId}
           onChange={(e) => setSearchParams({ channel: e.target.value, tab: activeTab.id }, { replace: true })}
-          className="sm:w-64 rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
+          className={`${SELECT_CLASS} sm:w-56`}
         >
           {channels.map((channel) => (
             <option key={channel.id} value={channel.id}>
@@ -228,6 +254,32 @@ export const TemplatesPage: React.FC = () => {
           placeholder="Search by name, category or text"
           leftIcon={<Search className="w-4 h-4" />}
         />
+        <select
+          aria-label="Category"
+          value={filter.category}
+          onChange={(e) => setCategory(e.target.value)}
+          className={`${SELECT_CLASS} sm:w-44`}
+        >
+          <option value="">All categories</option>
+          {categories.map((value) => (
+            <option key={value} value={value}>
+              {humanizeEnum(value)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Language"
+          value={filter.language}
+          onChange={(e) => setLanguage(e.target.value)}
+          className={`${SELECT_CLASS} sm:w-44`}
+        >
+          <option value="">All languages</option>
+          {languages.map((value) => (
+            <option key={value} value={value}>
+              {languageLabel(value)}
+            </option>
+          ))}
+        </select>
       </div>
 
       <Tabs
@@ -247,42 +299,28 @@ export const TemplatesPage: React.FC = () => {
       {isLoading ? (
         <Spinner size="lg" />
       ) : isEmpty && !error ? (
-        <p className="py-12 text-center text-xs text-gray-500 border border-dashed border-gray-200 rounded-2xl">
-          {query ? 'Nothing matches your search.' : activeTab.empty}
+        <p className="py-16 text-center text-sm text-gray-500 border border-dashed border-gray-200 rounded-2xl">
+          {isFiltered ? 'Nothing matches your search or filters.' : activeTab.empty}
         </p>
       ) : activeTab.id === 'drafts' ? (
-        <ul className="space-y-3">
+        <ul className={GRID_CLASS}>
           {shownDrafts.map((draft) => (
-            <li key={draft.id} className="p-4 rounded-2xl border border-gray-200 bg-white flex items-center justify-between gap-3">
-              <Link to={`/templates/drafts/${draft.id}`} className="min-w-0 flex-1 group">
-                <span className="text-xs font-mono font-bold text-gray-900 group-hover:text-primary-600 break-all">
-                  {draft.name || 'Untitled draft'}
-                </span>{' '}
-                <Badge size="sm">{draft.language}</Badge>
-                <p className={`text-[11px] mt-1 ${draft.lastError ? 'text-rose-700' : 'text-gray-500'}`}>
-                  {draft.lastError ?? `Changed ${formatRelativeTime(draft.updatedAt)}`}
-                </p>
-              </Link>
-              {canManage && (
-                <button
-                  type="button"
-                  aria-label={`Delete draft ${draft.name || 'Untitled draft'}`}
-                  onClick={() => void deleteDraft(draft)}
-                  disabled={isBusy}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </li>
+            <DraftListItem
+              key={draft.id}
+              draft={draft}
+              canManage={canManage}
+              isBusy={isBusy}
+              onDelete={() => void deleteDraft(draft)}
+            />
           ))}
         </ul>
       ) : (
-        <ul className="space-y-3">
+        <ul className={GRID_CLASS}>
           {shownTemplates.map((template) => (
             <TemplateListItem
               key={templateKey(template)}
               template={template}
+              channelName={channelName}
               canManage={canManage}
               isBusy={isBusy}
               onSetUpValues={() =>

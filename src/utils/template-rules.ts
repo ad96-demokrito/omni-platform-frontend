@@ -33,6 +33,19 @@ export const TEMPLATE_LANGUAGES = [
   { code: 'pl', label: 'Polish' },
 ];
 
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+
+/** "English (US)" for `en_US`, also for languages that are not offered here. */
+export function languageLabel(code = ''): string {
+  const offered = TEMPLATE_LANGUAGES.find((language) => language.code === code);
+  if (offered) return offered.label;
+  try {
+    return languageNames.of(code.replace('_', '-')) ?? code;
+  } catch {
+    return code; // not a language code
+  }
+}
+
 const placeholders = (text: string): string[] =>
   Array.from(new Set(Array.from(text.matchAll(/\{\{([^{}]*)\}\}/g), (match) => match[1])));
 

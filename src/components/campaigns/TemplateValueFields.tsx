@@ -59,7 +59,7 @@ export const TemplateValueFields: React.FC<TemplateValueFieldsProps> = ({
 
       {variables.length > 0 && (
         <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
-          <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Template values</h4>
+          <h4 className="text-xs font-semibold text-gray-900">Template values</h4>
           {variables.map((key) => (
             <TemplateValueInput
               key={key}

@@ -45,7 +45,7 @@ export const ContactFieldsPanel: React.FC<ContactFieldsPanelProps> = ({ channelI
 
   return (
     <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
-      <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Check with your contacts</h3>
+      <h3 className="text-xs font-semibold text-gray-900">Check with your contacts</h3>
       {contactFields.error && <p role="alert" className="text-xs text-rose-700">{contactFields.error}</p>}
       {coverageError && <p role="alert" className="text-xs text-rose-700">{coverageError}</p>}
       {used.length === 0 && (

@@ -1,9 +1,9 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
+import { GalleryHorizontal, MessageSquareText } from 'lucide-react';
+import { cn } from '../../lib/utils';
 import type { TemplateFormState } from '../../utils/template-form';
-import { TEMPLATE_LANGUAGES } from '../../utils/template-rules';
-import { Input } from '../common/Input';
-import { ChoiceTabs, FIELD_CLASS, TemplateSection } from './TemplateSection';
+import { languageLabel, TEMPLATE_LANGUAGES } from '../../utils/template-rules';
+import { FIELD_CLASS, TemplateSection } from './TemplateSection';
 
 interface TemplateFormSectionProps {
   form: TemplateFormState;
@@ -11,8 +11,8 @@ interface TemplateFormSectionProps {
 }
 
 const KINDS = [
-  { value: 'STANDARD', label: 'Standard' },
-  { value: 'CAROUSEL', label: 'Carousel' },
+  { isCarousel: false, label: 'Standard', hint: 'One message with an optional file and buttons', icon: MessageSquareText },
+  { isCarousel: true, label: 'Carousel', hint: 'A message with 2 to 10 cards to swipe, marketing only', icon: GalleryHorizontal },
 ] as const;
 
 /** Kind, name, category and language. */
@@ -20,26 +20,45 @@ export const TemplateInfoSection: React.FC<TemplateFormSectionProps> = ({ form, 
   // A template made elsewhere can have a language that is not offered here.
   const isKnownLanguage = TEMPLATE_LANGUAGES.some((language) => language.code === form.language);
   return (
-    <TemplateSection title="General" icon={<Sparkles className="w-4 h-4 text-primary-500" />}>
-      <ChoiceTabs
-        label="Template type"
-        options={KINDS}
-        value={form.isCarousel ? 'CAROUSEL' : 'STANDARD'}
-        onChange={(kind) => onChange({ isCarousel: kind === 'CAROUSEL' })}
-      />
-      {form.isCarousel && (
-        <p className="text-[11px] text-gray-500">
-          A message with a row of 2 to 10 cards. Meta allows carousels only in the Marketing category.
-        </p>
-      )}
-      <Input
-        label="Template name"
-        placeholder="e.g. order_shipped_v1"
-        maxLength={512}
-        value={form.name}
-        onChange={(e) => onChange({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })}
-        helperText="Lowercase letters, numbers and underscores."
-      />
+    <TemplateSection title="General">
+      <div role="group" aria-label="Template type" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {KINDS.map(({ isCarousel, label, hint, icon: Icon }) => (
+          <button
+            key={label}
+            type="button"
+            aria-label={label}
+            aria-pressed={form.isCarousel === isCarousel}
+            onClick={() => onChange({ isCarousel })}
+            className={cn(
+              'p-3 flex items-start gap-3 rounded-xl border text-left transition-colors',
+              form.isCarousel === isCarousel
+                ? 'border-primary-500 bg-primary-50 ring-1 ring-primary-500'
+                : 'border-gray-200 hover:border-gray-300'
+            )}
+          >
+            <Icon className={cn('w-5 h-5 shrink-0', form.isCarousel === isCarousel ? 'text-primary-600' : 'text-gray-400')} />
+            <span>
+              <span className="block text-sm font-semibold text-gray-900">{label}</span>
+              <span className="block text-xs text-gray-500">{hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor="template-name" className="block text-xs font-semibold text-gray-700">
+          Template name
+        </label>
+        <input
+          id="template-name"
+          type="text"
+          placeholder="e.g. order_shipped_v1"
+          maxLength={512}
+          value={form.name}
+          onChange={(e) => onChange({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })}
+          className={FIELD_CLASS}
+        />
+        <p className="text-xs text-gray-500">Only your team sees it. Lowercase letters, numbers and underscores.</p>
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div className="space-y-1.5">
           <label htmlFor="template-category" className="block text-xs font-semibold text-gray-700">
@@ -52,8 +71,8 @@ export const TemplateInfoSection: React.FC<TemplateFormSectionProps> = ({ form, 
             disabled={form.isCarousel}
             className={FIELD_CLASS}
           >
-            <option value="MARKETING">MARKETING (Offers & Promotions)</option>
-            <option value="UTILITY">UTILITY (Orders, Alerts, Updates)</option>
+            <option value="MARKETING">Marketing (offers, promotions)</option>
+            <option value="UTILITY">Utility (orders, alerts, updates)</option>
           </select>
         </div>
         <div className="space-y-1.5">
@@ -66,7 +85,7 @@ export const TemplateInfoSection: React.FC<TemplateFormSectionProps> = ({ form, 
             onChange={(e) => onChange({ language: e.target.value })}
             className={FIELD_CLASS}
           >
-            {!isKnownLanguage && <option value={form.language}>{form.language}</option>}
+            {!isKnownLanguage && <option value={form.language}>{languageLabel(form.language)}</option>}
             {TEMPLATE_LANGUAGES.map((language) => (
               <option key={language.code} value={language.code}>
                 {language.label} ({language.code})

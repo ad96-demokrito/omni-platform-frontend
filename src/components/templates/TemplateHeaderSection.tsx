@@ -1,5 +1,4 @@
 import React from 'react';
-import { Layers } from 'lucide-react';
 import type { TemplateFormState } from '../../utils/template-form';
 import { TemplateMediaUploader } from '../common/TemplateMediaUploader';
 import { ChoiceTabs, FIELD_CLASS, TemplateSection } from './TemplateSection';
@@ -23,7 +22,7 @@ export const TemplateHeaderSection: React.FC<TemplateHeaderSectionProps> = ({ fo
   return (
     <TemplateSection
       title="Header (optional)"
-      icon={<Layers className="w-4 h-4 text-indigo-500" />}
+      description="A title or a file above the message."
       aside={headerType === 'TEXT' ? `${headerText.length} / 60` : undefined}
     >
       <ChoiceTabs
@@ -46,7 +45,7 @@ export const TemplateHeaderSection: React.FC<TemplateHeaderSectionProps> = ({ fo
           />
           {headerText.includes('{{1}}') ? (
             <div className="space-y-1">
-              <label htmlFor="header-sample" className="block text-[11px] font-semibold text-gray-700">
+              <label htmlFor="header-sample" className="block text-xs font-semibold text-gray-700">
                 Sample for {'{{1}}'}, for Meta's review
               </label>
               <input
@@ -59,7 +58,7 @@ export const TemplateHeaderSection: React.FC<TemplateHeaderSectionProps> = ({ fo
               />
             </div>
           ) : (
-            <p className="text-[11px] text-gray-500">The header can have one variable, {'{{1}}'}.</p>
+            <p className="text-xs text-gray-500">The header can have one variable, {'{{1}}'}.</p>
           )}
         </>
       )}

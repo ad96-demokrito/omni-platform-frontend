@@ -71,6 +71,8 @@ export const Modal: React.FC<ModalProps> = ({
               {description && <p className="text-xs text-gray-500 mt-1">{description}</p>}
             </div>
             <button
+              type="button"
+              aria-label="Close"
               onClick={onClose}
               className="rounded-lg p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors shrink-0 ml-4"
             >
