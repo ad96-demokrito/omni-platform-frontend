@@ -1,10 +1,11 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { WhatsAppTemplate } from '../../types';
-import { createTemplateDraft, templateKey, type TemplateDraft } from '../../utils/template-message';
+import { templateKey, type TemplateDraft } from '../../utils/template-message';
+import { startTemplateDraft } from '../../utils/template-setup';
 import { Spinner } from '../common/Tabs';
 import { TemplatePreview } from './TemplatePreview';
-import { TemplateValueFields } from './TemplateValueFields';
+import { TemplateValues } from './TemplateValues';
 
 interface TemplateMessageEditorProps {
   /** Unique on the page; prefixes the ids of the fields. */
@@ -15,6 +16,9 @@ interface TemplateMessageEditorProps {
   draft: TemplateDraft | null;
   onChange: (draft: TemplateDraft) => void;
   attributeKeys: string[];
+  channelId: string;
+  /** The values of a template were saved from here. */
+  onTemplateSaved: (template: WhatsAppTemplate) => void;
   disabled?: boolean;
 }
 
@@ -26,6 +30,8 @@ export const TemplateMessageEditor: React.FC<TemplateMessageEditorProps> = ({
   draft,
   onChange,
   attributeKeys,
+  channelId,
+  onTemplateSaved,
   disabled,
 }) => {
   if (isLoading) {
@@ -59,7 +65,7 @@ export const TemplateMessageEditor: React.FC<TemplateMessageEditorProps> = ({
           value={draft ? templateKey(draft.template) : ''}
           onChange={(e) => {
             const template = templates.find((t) => templateKey(t) === e.target.value);
-            if (template) onChange(createTemplateDraft(template));
+            if (template) onChange(startTemplateDraft(template));
           }}
           disabled={disabled}
           className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm bg-white font-medium focus:outline-none focus:border-primary-500"
@@ -77,11 +83,15 @@ export const TemplateMessageEditor: React.FC<TemplateMessageEditorProps> = ({
 
       {draft && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <TemplateValueFields
+          <TemplateValues
+            key={templateKey(draft.template)}
             id={id}
             draft={draft}
             onChange={onChange}
             attributeKeys={attributeKeys}
+            note="This campaign keeps these values, also when the template's values change later."
+            channelId={channelId}
+            onTemplateSaved={onTemplateSaved}
             disabled={disabled}
           />
 

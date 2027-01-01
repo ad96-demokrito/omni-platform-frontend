@@ -50,6 +50,8 @@ interface DripStepsEditorProps {
   templates: WhatsAppTemplate[];
   isLoadingTemplates: boolean;
   attributeKeys: string[];
+  channelId: string;
+  onTemplateSaved: (template: WhatsAppTemplate) => void;
   disabled?: boolean;
 }
 
@@ -60,6 +62,8 @@ export const DripStepsEditor: React.FC<DripStepsEditorProps> = ({
   templates,
   isLoadingTemplates,
   attributeKeys,
+  channelId,
+  onTemplateSaved,
   disabled,
 }) => {
   const update = (id: string, changes: Partial<DripStepDraft>) =>
@@ -112,6 +116,8 @@ export const DripStepsEditor: React.FC<DripStepsEditorProps> = ({
               draft={step.draft}
               onChange={(draft) => update(step.id, { draft })}
               attributeKeys={attributeKeys}
+              channelId={channelId}
+              onTemplateSaved={onTemplateSaved}
               disabled={disabled}
             />
           ) : (

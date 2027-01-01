@@ -303,6 +303,13 @@ export const conversationsApi = {
   sendMedia: (conversationId: string, formData: FormData) =>
     apiClient.post<Message>(`/conversations/${conversationId}/media`, formData),
 
+  /** The template's saved values filled in for this contact; null when the template has none. */
+  getTemplateValues: (conversationId: string, template: TemplateReference) =>
+    apiClient.get<{ values: TemplateMessage | null }>(`/conversations/${conversationId}/template-values`, {
+      name: template.name,
+      language: template.language || 'en',
+    }),
+
   sendTemplate: (
     conversationId: string,
     data: {

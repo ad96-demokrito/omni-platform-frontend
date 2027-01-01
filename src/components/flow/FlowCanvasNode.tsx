@@ -218,6 +218,9 @@ export const FlowCanvasNode: React.FC<NodeProps<FlowNodeData>> = memo(({ data, s
             <p className="text-[10px] text-gray-500">
               Lang: {node.language || 'en_US'} • {node.buttons?.length || 0} buttons
             </p>
+            {node.useTemplateSetup && (
+              <p className="text-[10px] font-medium text-emerald-800">Uses the template's values</p>
+            )}
             {node.templateParams && Object.keys(node.templateParams).length > 0 && (
               <div className="flex flex-wrap gap-1 mt-1">
                 {Object.entries(node.templateParams).slice(0, 3).map(([k, v]) => (

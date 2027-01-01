@@ -13,6 +13,8 @@ export interface TemplateDraft {
   media: TemplateMediaValue;
   buttonParams: TemplateButtonValue[];
   carouselCards: CarouselSendCard[];
+  /** The values are the ones saved with the template, and were not changed here. */
+  usesSetup?: boolean;
 }
 
 type HeaderType = 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO';

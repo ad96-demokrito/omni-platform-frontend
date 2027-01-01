@@ -68,15 +68,12 @@ import { Modal } from '../components/common/Modal';
 import { Input } from '../components/common/Input';
 import { Spinner } from '../components/common/Tabs';
 import { Badge } from '../components/common/Badge';
-import { TemplateMediaUploader, TemplateMediaValue } from '../components/common/TemplateMediaUploader';
-import { TemplateButtonValueFields } from '../components/common/TemplateButtonValueFields';
-import { createButtonValues, getButtonValuesError } from '../utils/template-button-values';
-import { CarouselSendEditor } from '../components/common/CarouselSendEditor';
+import type { TemplateMediaValue } from '../components/common/TemplateMediaUploader';
+import { TemplateValues } from '../components/campaigns/TemplateValues';
+import { ManualTemplateParams } from '../components/flow/ManualTemplateParams';
 import {
-  buildInitialSendCards,
   getCarouselCardSpecs,
   getCarouselComponent,
-  validateSendCards,
 } from '../utils/carousel-template';
 import { FlowCanvasNode, FlowNodeData } from '../components/flow/FlowCanvasNode';
 import { FlowCustomEdge } from '../components/flow/FlowCustomEdge';
@@ -84,7 +81,14 @@ import { FlowToolbar } from '../components/flow/FlowToolbar';
 import { FlowNodeHelpModal } from '../components/flow/FlowNodeHelpModal';
 import { FlowPublishDialog } from '../components/flow/FlowPublishDialog';
 import { FlowHistoryPanel } from '../components/flow/FlowHistoryPanel';
-import { getFillableHeader, templateKey } from '../utils/template-message';
+import {
+  getFillableHeader,
+  getTemplateDraftError,
+  templateKey,
+  toTemplateMessage,
+  type TemplateDraft,
+} from '../utils/template-message';
+import { fillFromSetup, hasUsableSetup, replaceTemplate, startTemplateDraft } from '../utils/template-setup';
 import { findTemplate } from '../utils/whatsapp-templates';
 import { isTemplateSendable } from '../lib/whatsapp-health';
 import { changedNodeBadges, diffFlowDefinitions } from '../utils/flow-diff';
@@ -104,6 +108,12 @@ const nodeTypes = {
 const edgeTypes = {
   custom: FlowCustomEdge,
 };
+
+/** A template with the number it was loaded from: saved values belong to that number's WhatsApp account. */
+type ChannelTemplate = WhatsAppTemplate & { channelId: string; channelName: string };
+
+/** Values every flow can use; questions and AI steps add their own. */
+const FLOW_VARIABLES = ['last_message'];
 
 const MAX_HISTORY = 100;
 /** Wait this long after the last edit before recording one undo step (a drag is one step, not hundreds). */
@@ -127,7 +137,7 @@ const FlowEditorCanvas: React.FC = () => {
   const [isPublishing, setIsPublishing] = useState(false);
 
   // Available WhatsApp templates from connected active channels
-  const [availableTemplates, setAvailableTemplates] = useState<WhatsAppTemplate[]>([]);
+  const [availableTemplates, setAvailableTemplates] = useState<ChannelTemplate[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
 
   // Available Knowledge Bases
@@ -216,13 +226,14 @@ const FlowEditorCanvas: React.FC = () => {
   const [templateName, setTemplateName] = useState('');
   const [templateLanguage, setTemplateLanguage] = useState('en_US');
   const [templateHeaderType, setTemplateHeaderType] = useState<'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | undefined>();
-  const [templateHeaderValue, setTemplateHeaderValue] = useState('');
   const [templateMedia, setTemplateMedia] = useState<TemplateMediaValue>({});
   const [templateButtonParams, setTemplateButtonParams] = useState<TemplateButtonValue[]>([]);
   const [carouselCards, setCarouselCards] = useState<CarouselSendCard[]>([]);
   const [templateParams, setTemplateParams] = useState<Array<{ key: string; value: string }>>([]);
   const [templateButtons, setTemplateButtons] = useState<Array<{ buttonText: string; next: string }>>([]);
   const [templateSaveAs, setTemplateSaveAs] = useState('');
+  /** The node uses the values saved with its template instead of its own. */
+  const [followsTemplate, setFollowsTemplate] = useState(false);
   const [previewMode, setPreviewMode] = useState<'sample' | 'raw'>('sample');
 
   // Available target nodes on canvas for next step and button routing
@@ -238,20 +249,81 @@ const FlowEditorCanvas: React.FC = () => {
 
   // Templates that can be sent, once per name and language: a flow is not tied to one channel
   const approvedTemplates = useMemo(() => {
-    const byKey = new Map(availableTemplates.filter(isTemplateSendable).map((t) => [templateKey(t), t]));
+    // With saved values on one number only, that copy is shown.
+    const sendable = availableTemplates.filter(isTemplateSendable);
+    const ordered = [...sendable.filter((t) => !hasUsableSetup(t)), ...sendable.filter(hasUsableSetup)];
+    const byKey = new Map(ordered.map((t) => [templateKey(t), t]));
     return Array.from(byKey.values());
   }, [availableTemplates]);
 
   // Selected template object from Meta catalog
   const selectedMetaTemplate = useMemo(() => {
-    return findTemplate(approvedTemplates, templateName, templateLanguage);
+    return findTemplate(approvedTemplates, templateName, templateLanguage) as ChannelTemplate | undefined;
   }, [approvedTemplates, templateName, templateLanguage]);
+
+  // The values in the form as one draft, once the template is known
+  const templateDraft = useMemo((): TemplateDraft | null => {
+    if (!selectedMetaTemplate) return null;
+    if (followsTemplate && hasUsableSetup(selectedMetaTemplate)) return startTemplateDraft(selectedMetaTemplate);
+    return fillFromSetup(selectedMetaTemplate, {
+      params: Object.fromEntries(templateParams.map((p) => [p.key, p.value])),
+      headerType: templateHeaderType,
+      ...templateMedia,
+      buttonParams: templateButtonParams,
+      carouselCards,
+    });
+  }, [
+    selectedMetaTemplate,
+    followsTemplate,
+    templateParams,
+    templateHeaderType,
+    templateMedia,
+    templateButtonParams,
+    carouselCards,
+  ]);
+
+  const applyTemplateDraft = (draft: TemplateDraft) => {
+    setFollowsTemplate(draft.usesSetup === true);
+    setTemplateParams(Object.entries(draft.params).map(([key, value]) => ({ key, value })));
+    setTemplateHeaderType(getFillableHeader(draft.template) ?? undefined);
+    setTemplateMedia(draft.media);
+    setTemplateButtonParams(draft.buttonParams);
+    setCarouselCards(draft.carouselCards);
+  };
+
+  // What the preview shows: with the template's values, the node itself has none
+  const shownParams = templateDraft
+    ? Object.entries(templateDraft.params).map(([key, value]) => ({ key, value }))
+    : templateParams;
+  const shownMedia = templateDraft?.media ?? templateMedia;
+  const shownHeaderType = (templateDraft && getFillableHeader(templateDraft.template)) ?? templateHeaderType;
+
+  /** Other numbers that have this template without saved values: a following node cannot be sent there. */
+  const numbersWithoutValues =
+    followsTemplate && selectedMetaTemplate
+      ? availableTemplates
+          .filter((t) => templateKey(t) === templateKey(selectedMetaTemplate) && !hasUsableSetup(t))
+          .map((t) => t.channelName)
+      : [];
+
+  // Contact fields, and what earlier steps of this flow save
+  const valueKeys = useMemo(() => {
+    const saved = nodes.flatMap(({ data: { node } }) => {
+      if (node.type === 'input' || node.type === 'template') return [node.saveAs];
+      if (node.type === 'ai_agent') return [node.saveResponseAs || 'ai_response'];
+      if (node.type === 'intent_router') {
+        return [node.saveIntentAs || 'detected_intent', node.saveSentimentAs || 'detected_sentiment'];
+      }
+      return [];
+    });
+    return Array.from(new Set([...customAttrKeys, ...FLOW_VARIABLES, ...saved.filter((key): key is string => !!key)]));
+  }, [nodes, customAttrKeys]);
 
   // A fixed text header is part of the template: it is shown in the preview but never sent as a value
   const previewHeaderText =
-    templateHeaderType === 'TEXT'
-      ? templateMedia.headerValue || templateHeaderValue
-      : !templateHeaderType && selectedMetaTemplate?.components?.find((c) => c.type === 'HEADER')?.text;
+    shownHeaderType === 'TEXT'
+      ? shownMedia.headerValue
+      : !shownHeaderType && selectedMetaTemplate?.components?.find((c) => c.type === 'HEADER')?.text;
 
   // Convert backend FlowDefinition into React Flow nodes & edges
   const convertDefToGraph = useCallback(
@@ -502,11 +574,12 @@ const FlowEditorCanvas: React.FC = () => {
     try {
       const channels = await channelsApi.list();
       const waChannels = channels.filter((c: Channel) => c.type === 'whatsapp' && c.status === 'active');
-      const allTemplates: WhatsAppTemplate[] = [];
+      const allTemplates: ChannelTemplate[] = [];
       for (const ch of waChannels) {
         try {
           const tpls = await channelsApi.getTemplates(ch.id);
-          allTemplates.push(...tpls);
+          const channelName = ch.displayName || ch.display_name || 'WhatsApp';
+          allTemplates.push(...tpls.map((tpl) => ({ ...tpl, channelId: ch.id, channelName })));
         } catch {
           // Non-fatal
         }
@@ -607,7 +680,7 @@ const FlowEditorCanvas: React.FC = () => {
       setTemplateName(targetNode.templateName || '');
       setTemplateLanguage(targetNode.language || 'en_US');
       setTemplateHeaderType(targetNode.headerType);
-      setTemplateHeaderValue(targetNode.headerValue || '');
+      setFollowsTemplate(targetNode.useTemplateSetup === true);
       setTemplateMedia({
         headerValue: targetNode.headerValue || '',
         mediaStorageKey: targetNode.mediaStorageKey,
@@ -626,7 +699,7 @@ const FlowEditorCanvas: React.FC = () => {
       setTemplateName('');
       setTemplateLanguage('en_US');
       setTemplateHeaderType(undefined);
-      setTemplateHeaderValue('');
+      setFollowsTemplate(false);
       setTemplateMedia({});
       setTemplateParams([]);
       setTemplateButtons([]);
@@ -646,38 +719,12 @@ const FlowEditorCanvas: React.FC = () => {
 
     setTemplateLanguage(found.language || 'en_US');
 
-    // 1. Header: only what the sender must fill in. WhatsApp refuses a value for a fixed text header.
-    setTemplateHeaderType(getFillableHeader(found) ?? undefined);
-    setTemplateHeaderValue('');
-    setTemplateMedia({});
+    // 1. Values: the ones saved with the template, or else empty fields
+    applyTemplateDraft(startTemplateDraft(found));
 
-    // 2. Body Parameters Decomposition
-    const bodyComp = found.components?.find((c) => c.type === 'BODY');
-    if (bodyComp?.text) {
-      const regex = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
-      const matches: string[] = [];
-      let match;
-      while ((match = regex.exec(bodyComp.text)) !== null) {
-        if (!matches.includes(match[1])) {
-          matches.push(match[1]);
-        }
-      }
-      if (matches.length > 0) {
-        setTemplateParams(matches.map((k) => ({ key: k, value: '' })));
-      } else {
-        setTemplateParams([]);
-      }
-    } else {
-      setTemplateParams([]);
-    }
-
-    // 3. Carousel cards: per-card media/values. A tapped card button comes back as its label, so
-    // the flow branches on the distinct quick-reply labels across all cards.
+    // 2. Buttons the flow can branch on. A tapped card button comes back as its label, so a carousel
+    // branches on the distinct quick-reply labels across all cards.
     const isCarouselTemplate = !!getCarouselComponent(found);
-    setTemplateButtonParams(createButtonValues(found));
-    setCarouselCards(isCarouselTemplate ? buildInitialSendCards(found) : []);
-
-    // 4. Quick-Reply & CTA Buttons Decomposition
     const buttonsComp = found.components?.find((c) => c.type === 'BUTTONS');
     if (isCarouselTemplate) {
       const replyLabels = new Set(
@@ -1011,35 +1058,41 @@ const FlowEditorCanvas: React.FC = () => {
         };
         break;
       case 'template': {
-        if (selectedMetaTemplate && getCarouselComponent(selectedMetaTemplate)) {
-          const carouselError = validateSendCards(selectedMetaTemplate, carouselCards);
-          if (carouselError) {
-            showToast(carouselError, 'error');
-            return;
-          }
-        }
-        const buttonError = getButtonValuesError(selectedMetaTemplate, templateButtonParams);
-        if (buttonError) {
-          showToast(buttonError, 'error');
+        const valueError = templateDraft && getTemplateDraftError(templateDraft);
+        if (valueError) {
+          showToast(valueError, 'error');
           return;
         }
-        const pObj: Record<string, string> = {};
-        templateParams.forEach((p) => {
-          if (p.key.trim() && p.value.trim()) pObj[p.key.trim()] = p.value.trim();
-        });
-        const resolvedHeaderVal = templateMedia.headerValue?.trim() || templateHeaderValue.trim() || undefined;
+        // A template that could not be loaded keeps what the node already had.
+        const own = templateDraft
+          ? toTemplateMessage(templateDraft)
+          : {
+              params: Object.fromEntries(
+                templateParams.filter((p) => p.key.trim() && p.value.trim()).map((p) => [p.key.trim(), p.value.trim()])
+              ),
+              headerType: templateHeaderType,
+              ...templateMedia,
+              buttonParams: templateButtonParams,
+              carouselCards,
+            };
+        const follows = templateDraft ? templateDraft.usesSetup === true : followsTemplate;
+        const values = follows
+          ? { useTemplateSetup: true }
+          : {
+              templateParams: Object.keys(own.params ?? {}).length ? own.params : undefined,
+              headerType: own.headerType,
+              headerValue: own.headerValue || undefined,
+              mediaStorageKey: own.mediaStorageKey,
+              filename: own.filename,
+              buttonParams: own.buttonParams?.length ? own.buttonParams : undefined,
+              carouselCards: own.carouselCards?.length ? own.carouselCards : undefined,
+            };
         updatedNode = {
           id: editingNodeId,
           type: 'template',
           templateName: templateName.trim(),
           language: templateLanguage.trim() || 'en_US',
-          headerType: templateHeaderType,
-          headerValue: resolvedHeaderVal,
-          mediaStorageKey: templateMedia.mediaStorageKey,
-          filename: templateMedia.filename,
-          templateParams: Object.keys(pObj).length ? pObj : undefined,
-          buttonParams: templateButtonParams.length > 0 ? templateButtonParams : undefined,
-          carouselCards: carouselCards.length > 0 ? carouselCards : undefined,
+          ...values,
           buttons: templateButtons.filter((b) => b.buttonText.trim()),
           saveAs: templateSaveAs.trim() || undefined,
           retryConfig,
@@ -1416,14 +1469,14 @@ const FlowEditorCanvas: React.FC = () => {
     }
 
     let interpolated = rawBody;
-    templateParams.forEach((p) => {
+    shownParams.forEach((p) => {
       const regex = new RegExp(`\\{\\{\\s*${p.key}\\s*\\}\\}`, 'g');
       let val = p.value;
       if (previewMode === 'sample') {
         if (val && SAMPLE_INTERPOLATION_VALUES[val]) {
           val = SAMPLE_INTERPOLATION_VALUES[val];
         } else if (val && val.startsWith('{{') && val.endsWith('}}')) {
-          const innerKey = val.slice(2, -2).trim();
+          const innerKey = val.slice(2, -2).split('|')[0].trim();
           val = innerKey.replace('contact.attributes.', '').replace('contact.', '').toUpperCase();
         } else if (!val) {
           val = `[Param ${p.key}]`;
@@ -1434,7 +1487,7 @@ const FlowEditorCanvas: React.FC = () => {
       interpolated = interpolated.replace(regex, val);
     });
     return interpolated;
-  }, [selectedMetaTemplate, templateParams, templateName, previewMode]);
+  }, [selectedMetaTemplate, shownParams, templateName, previewMode]);
 
   const previewFooterText = useMemo(() => {
     return selectedMetaTemplate?.components?.find((c) => c.type === 'FOOTER')?.text;
@@ -1811,307 +1864,50 @@ const FlowEditorCanvas: React.FC = () => {
                   </select>
                 </div>
 
-                {/* 1. Header Component Configuration */}
-                <div className="p-3.5 bg-slate-50 rounded-2xl border border-gray-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5 uppercase tracking-wider">
-                      {templateHeaderType === 'TEXT' && <FileText className="w-3.5 h-3.5 text-sky-600" />}
-                      {templateHeaderType === 'IMAGE' && <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />}
-                      {templateHeaderType === 'VIDEO' && <Video className="w-3.5 h-3.5 text-purple-600" />}
-                      {templateHeaderType === 'DOCUMENT' && <File className="w-3.5 h-3.5 text-amber-600" />}
-                      {!templateHeaderType && <Layers className="w-3.5 h-3.5 text-gray-500" />}
-                      Template Header Component
-                    </span>
-                    <select
-                      value={templateHeaderType || ''}
-                      onChange={(e) => {
-                        const newType = e.target.value ? (e.target.value as any) : undefined;
-                        setTemplateHeaderType(newType);
-                        if (!newType) {
-                          setTemplateHeaderValue('');
-                          setTemplateMedia({});
-                        }
-                      }}
-                      className="rounded-lg border border-gray-200 px-2 py-1 text-xs bg-white font-medium text-gray-700"
-                    >
-                      <option value="">None (No Header)</option>
-                      <option value="TEXT">🔤 Text Header</option>
-                      <option value="IMAGE">🖼️ Image Header</option>
-                      <option value="VIDEO">🎬 Video Header</option>
-                      <option value="DOCUMENT">📄 Document / PDF Header</option>
-                    </select>
-                  </div>
-
-                  {templateHeaderType && (
-                    <TemplateMediaUploader
-                      headerType={templateHeaderType}
-                      value={templateMedia}
-                      onChange={(val) => {
-                        setTemplateMedia(val);
-                        setTemplateHeaderValue(val.headerValue || '');
-                      }}
-                      allowVariables={true}
-                    />
-                  )}
-                </div>
-
-                {selectedMetaTemplate && (
-                  <TemplateButtonValueFields
-                    id="node-template"
-                    template={selectedMetaTemplate}
-                    value={templateButtonParams}
-                    onChange={setTemplateButtonParams}
-                    attributeKeys={customAttrKeys}
-                  />
-                )}
-
-                {/* Carousel cards: media and values per card */}
-                {selectedMetaTemplate && getCarouselComponent(selectedMetaTemplate) && (
-                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-gray-200/80">
-                    <CarouselSendEditor
-                      template={selectedMetaTemplate}
-                      value={carouselCards}
-                      onChange={setCarouselCards}
-                      allowVariables={true}
-                    />
-                  </div>
-                )}
-
-                {/* 2. Dynamic Body Parameter Mappings */}
-                <div className="p-3.5 bg-slate-50 rounded-2xl border border-gray-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-gray-800 uppercase tracking-wider block">
-                        Body Parameters Mapping
-                      </span>
-                      <p className="text-[11px] text-gray-500">
-                        Map Meta template placeholders ({'{{1}}'}, {'{{2}}'}) to contact attributes, custom Excel columns, or flow variables.
+                {/* Values: saved with the template, or entered here */}
+                {templateDraft ? (
+                  <div className="space-y-2">
+                    {followsTemplate && !templateDraft.usesSetup && (
+                      <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900">
+                        This step uses the template's values, but the template has none that are complete. Enter them here,
+                        or on the Templates page.
                       </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTemplateParams([
-                          ...templateParams,
-                          { key: String(templateParams.length + 1), value: '' },
-                        ])
+                    )}
+                    <TemplateValues
+                      key={templateKey(templateDraft.template)}
+                      id="node-template"
+                      draft={templateDraft}
+                      onChange={applyTemplateDraft}
+                      attributeKeys={valueKeys}
+                      note="This step follows later changes of the template's values."
+                      channelId={selectedMetaTemplate?.channelId}
+                      onTemplateSaved={(saved) =>
+                        setAvailableTemplates((current) => {
+                          const source = selectedMetaTemplate;
+                          if (!source) return current;
+                          const { channelId, channelName } = source;
+                          const own = current.filter((t) => t.channelId === channelId);
+                          const others = current.filter((t) => t.channelId !== channelId);
+                          const changed = replaceTemplate(own, saved).map((t) => ({ ...t, channelId, channelName }));
+                          return [...others, ...changed];
+                        })
                       }
-                      className="text-xs text-primary-600 hover:text-primary-800 font-semibold flex items-center gap-1 bg-primary-50 px-2 py-1 rounded-lg transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Param
-                    </button>
+                    />
+                    {templateDraft.usesSetup && numbersWithoutValues.length > 0 && (
+                      <p role="note" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                        No saved values on {numbersWithoutValues.join(', ')}: this step cannot be sent from there.
+                      </p>
+                    )}
                   </div>
+                ) : followsTemplate ? (
+                  <p className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                    Uses the template's values. They are shown once the template is loaded from WhatsApp.
+                  </p>
+                ) : (
+                  <ManualTemplateParams params={templateParams} onChange={setTemplateParams} />
+                )}
 
-                  {templateParams.length === 0 ? (
-                    <div className="p-3 bg-white rounded-xl border border-dashed border-gray-200 text-center text-xs text-gray-400">
-                      No dynamic parameters in this template body. Click "Add Param" if required.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {templateParams.map((p, idx) => (
-                        <div key={idx} className="bg-white p-2.5 rounded-xl border border-gray-200/90 shadow-2xs">
-                          <div className="flex items-center gap-2">
-                            <div className="w-28 shrink-0">
-                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Placeholder</span>
-                              <div className="relative">
-                                <span className="absolute left-2 top-1.5 text-xs text-gray-400 font-mono">{'{{'}</span>
-                                <input
-                                  placeholder="1"
-                                  value={p.key}
-                                  onChange={(e) => {
-                                    const copy = [...templateParams];
-                                    copy[idx].key = e.target.value;
-                                    setTemplateParams(copy);
-                                  }}
-                                  className="w-full rounded-lg border border-gray-200 pl-6 pr-6 py-1.5 text-xs font-mono font-bold text-emerald-800 bg-emerald-50/50"
-                                />
-                                <span className="absolute right-2 top-1.5 text-xs text-gray-400 font-mono">{'}}'}</span>
-                              </div>
-                            </div>
-                            <div className="flex-1">
-                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">Mapped Attribute / Value</span>
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  placeholder="e.g. {{contact.name}} or static text"
-                                  value={p.value}
-                                  onChange={(e) => {
-                                    const copy = [...templateParams];
-                                    copy[idx].value = e.target.value;
-                                    setTemplateParams(copy);
-                                  }}
-                                  className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:border-primary-500 font-mono"
-                                />
-                                <select
-                                  value=""
-                                  onChange={(e) => {
-                                    if (!e.target.value) return;
-                                    const copy = [...templateParams];
-                                    copy[idx].value = e.target.value;
-                                    setTemplateParams(copy);
-                                  }}
-                                  className="rounded-lg border border-primary-200 bg-primary-50/70 hover:bg-primary-100 text-primary-800 text-xs py-1.5 px-2 font-medium cursor-pointer transition-colors max-w-[170px]"
-                                  title="Pick variable from contacts, custom attributes or flow state"
-                                >
-                                  <option value="">⚡ Select Variable...</option>
-                                  <optgroup label="👤 Contact Core">
-                                    <option value="{{contact.name}}">Name (&#123;&#123;contact.name&#125;&#125;)</option>
-                                    <option value="{{contact.phone}}">Phone (&#123;&#123;contact.phone&#125;&#125;)</option>
-                                    <option value="{{contact.email}}">Email (&#123;&#123;contact.email&#125;&#125;)</option>
-                                    <option value="{{contact.id}}">Contact ID (&#123;&#123;contact.id&#125;&#125;)</option>
-                                  </optgroup>
-                                  <optgroup label="📊 Custom Attributes (Excel/CSV)">
-                                    {customAttrKeys.length > 0 ? (
-                                      customAttrKeys.map((k) => (
-                                        <option key={k} value={`{{contact.attributes.${k}}}`}>
-                                          {k.toUpperCase()} (&#123;&#123;contact.attributes.{k}&#125;&#125;)
-                                        </option>
-                                      ))
-                                    ) : (
-                                      <>
-                                        <option value="{{contact.attributes.company}}">Company (&#123;&#123;contact.attributes.company&#125;&#125;)</option>
-                                        <option value="{{contact.attributes.product}}">Product (&#123;&#123;contact.attributes.product&#125;&#125;)</option>
-                                        <option value="{{contact.attributes.price}}">Price (&#123;&#123;contact.attributes.price&#125;&#125;)</option>
-                                        <option value="{{contact.attributes.order_id}}">Order ID (&#123;&#123;contact.attributes.order_id&#125;&#125;)</option>
-                                      </>
-                                    )}
-                                  </optgroup>
-                                  <optgroup label="🤖 AI & Flow Runtime">
-                                    <option value="{{last_message}}">Last Message (&#123;&#123;last_message&#125;&#125;)</option>
-                                    <option value="{{ai_response}}">AI Response (&#123;&#123;ai_response&#125;&#125;)</option>
-                                    <option value="{{detected_intent}}">Detected Intent (&#123;&#123;detected_intent&#125;&#125;)</option>
-                                    <option value="{{detected_sentiment}}">Detected Sentiment (&#123;&#123;detected_sentiment&#125;&#125;)</option>
-                                  </optgroup>
-                                  <optgroup label="💼 CRM Deals">
-                                    <option value="{{deal.title}}">Deal Title (&#123;&#123;deal.title&#125;&#125;)</option>
-                                    <option value="{{deal.value}}">Deal Value (&#123;&#123;deal.value&#125;&#125;)</option>
-                                    <option value="{{deal.stage}}">Deal Stage (&#123;&#123;deal.stage&#125;&#125;)</option>
-                                  </optgroup>
-                                </select>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setTemplateParams(templateParams.filter((_, i) => i !== idx))}
-                              className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors mt-3"
-                              title="Remove parameter"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-
-                      {/* Quick Variable Inserts */}
-                      <div className="p-2.5 bg-white rounded-xl border border-gray-200/70 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-gray-500 font-medium">
-                          <span>Quick Insert Pills:</span>
-                          <span className="text-[10px] text-gray-400">Click to fill next empty parameter</span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {/* Core Contact */}
-                          {['{{contact.name}}', '{{contact.phone}}', '{{contact.email}}'].map((v) => (
-                            <button
-                              key={v}
-                              type="button"
-                              onClick={() => {
-                                const emptyIdx = templateParams.findIndex((p) => !p.value);
-                                if (emptyIdx !== -1) {
-                                  const copy = [...templateParams];
-                                  copy[emptyIdx].value = v;
-                                  setTemplateParams(copy);
-                                } else {
-                                  setTemplateParams([
-                                    ...templateParams,
-                                    { key: String(templateParams.length + 1), value: v },
-                                  ]);
-                                }
-                              }}
-                              className="text-[10px] font-mono bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 transition-colors"
-                            >
-                              {v}
-                            </button>
-                          ))}
-
-                          {/* Custom Attributes from Excel */}
-                          {customAttrKeys.length > 0
-                            ? customAttrKeys.slice(0, 5).map((k) => {
-                                const val = `{{contact.attributes.${k}}}`;
-                                return (
-                                  <button
-                                    key={k}
-                                    type="button"
-                                    onClick={() => {
-                                      const emptyIdx = templateParams.findIndex((p) => !p.value);
-                                      if (emptyIdx !== -1) {
-                                        const copy = [...templateParams];
-                                        copy[emptyIdx].value = val;
-                                        setTemplateParams(copy);
-                                      } else {
-                                        setTemplateParams([
-                                          ...templateParams,
-                                          { key: String(templateParams.length + 1), value: val },
-                                        ]);
-                                      }
-                                    }}
-                                    className="text-[10px] font-mono bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md border border-emerald-200 transition-colors"
-                                  >
-                                    {val}
-                                  </button>
-                                );
-                              })
-                            : ['{{contact.attributes.company}}', '{{contact.attributes.price}}', '{{contact.attributes.product}}'].map((v) => (
-                                <button
-                                  key={v}
-                                  type="button"
-                                  onClick={() => {
-                                    const emptyIdx = templateParams.findIndex((p) => !p.value);
-                                    if (emptyIdx !== -1) {
-                                      const copy = [...templateParams];
-                                      copy[emptyIdx].value = v;
-                                      setTemplateParams(copy);
-                                    } else {
-                                      setTemplateParams([
-                                        ...templateParams,
-                                        { key: String(templateParams.length + 1), value: v },
-                                      ]);
-                                    }
-                                  }}
-                                  className="text-[10px] font-mono bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md border border-emerald-200 transition-colors"
-                                >
-                                  {v}
-                                </button>
-                              ))}
-
-                          {/* Flow / CRM */}
-                          {['{{last_message}}', '{{ai_response}}', '{{deal.title}}', '{{deal.value}}'].map((v) => (
-                            <button
-                              key={v}
-                              type="button"
-                              onClick={() => {
-                                const emptyIdx = templateParams.findIndex((p) => !p.value);
-                                if (emptyIdx !== -1) {
-                                  const copy = [...templateParams];
-                                  copy[emptyIdx].value = v;
-                                  setTemplateParams(copy);
-                                } else {
-                                  setTemplateParams([
-                                    ...templateParams,
-                                    { key: String(templateParams.length + 1), value: v },
-                                  ]);
-                                }
-                              }}
-                              className="text-[10px] font-mono bg-purple-50 hover:bg-purple-100 text-purple-700 px-2 py-0.5 rounded-md border border-purple-200 transition-colors"
-                            >
-                              {v}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Quick-Reply Button Routing Ports */}
+                {/* Quick-Reply Button Routing Ports */}
                 <div className="p-3.5 bg-purple-50/60 rounded-2xl border border-purple-200/80 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
@@ -2191,7 +1987,7 @@ const FlowEditorCanvas: React.FC = () => {
                   )}
                 </div>
 
-                {/* 4. Automatic Retry on Failure */}
+                {/* Automatic Retry on Failure */}
                 <div className="p-3.5 bg-amber-50/70 rounded-2xl border border-amber-200/60 space-y-2">
                   <span className="text-xs font-bold text-amber-950 flex items-center gap-1 uppercase tracking-wider">
                     <Repeat className="w-3.5 h-3.5 text-amber-600" /> Automatic Retry on Ecosystem Error
@@ -2288,14 +2084,14 @@ const FlowEditorCanvas: React.FC = () => {
                         </div>
                       )}
 
-                      {templateHeaderType === 'IMAGE' && (
+                      {shownHeaderType === 'IMAGE' && (
                         <div className="bg-emerald-950/10 flex flex-col items-center justify-center min-h-[120px] p-2 text-center border-b border-gray-100">
-                          {(templateMedia.headerValue || templateHeaderValue) &&
-                          ((templateMedia.headerValue || templateHeaderValue).startsWith('http://') ||
-                            (templateMedia.headerValue || templateHeaderValue).startsWith('https://') ||
-                            (templateMedia.headerValue || templateHeaderValue).startsWith('/api/')) ? (
+                          {(shownMedia.headerValue || '') &&
+                          ((shownMedia.headerValue || '').startsWith('http://') ||
+                            (shownMedia.headerValue || '').startsWith('https://') ||
+                            (shownMedia.headerValue || '').startsWith('/api/')) ? (
                             <img
-                              src={templateMedia.headerValue || templateHeaderValue}
+                              src={shownMedia.headerValue}
                               alt="Header Preview"
                               className="w-full h-32 object-cover rounded-lg"
                               onError={(e) => {
@@ -2307,32 +2103,32 @@ const FlowEditorCanvas: React.FC = () => {
                               <ImageIcon className="w-8 h-8 opacity-70" />
                               <span className="text-[11px] font-semibold">Image Header</span>
                               <span className="text-[9px] font-mono text-gray-600 truncate max-w-[200px]">
-                                {templateMedia.headerValue || templateHeaderValue || '{{variable}} or uploaded image'}
+                                {shownMedia.headerValue || '{{variable}} or uploaded image'}
                               </span>
                             </div>
                           )}
                         </div>
                       )}
 
-                      {templateHeaderType === 'VIDEO' && (
+                      {shownHeaderType === 'VIDEO' && (
                         <div className="bg-purple-950/10 flex flex-col items-center justify-center min-h-[120px] p-4 text-center border-b border-gray-100 text-purple-900">
                           <Video className="w-8 h-8 opacity-70 mb-1" />
                           <span className="text-[11px] font-semibold">Video Header Attachment</span>
                           <span className="text-[9px] font-mono text-gray-600 truncate max-w-[200px]">
-                            {templateMedia.filename ? `📎 ${templateMedia.filename}` : templateMedia.headerValue || templateHeaderValue || '{{videoUrl}}'}
+                            {shownMedia.filename ? `📎 ${shownMedia.filename}` : shownMedia.headerValue || '{{videoUrl}}'}
                           </span>
                         </div>
                       )}
 
-                      {templateHeaderType === 'DOCUMENT' && (
+                      {shownHeaderType === 'DOCUMENT' && (
                         <div className="bg-amber-950/10 flex items-center gap-2 p-3 border-b border-gray-100 text-amber-950">
                           <File className="w-7 h-7 text-amber-700 shrink-0" />
                           <div className="overflow-hidden">
                             <span className="text-xs font-bold truncate block">
-                              {templateMedia.filename || 'PDF Document'}
+                              {shownMedia.filename || 'PDF Document'}
                             </span>
                             <span className="text-[10px] font-mono text-gray-600 truncate block">
-                              {templateMedia.headerValue || templateHeaderValue || '{{invoicePdfUrl}}'}
+                              {shownMedia.headerValue || '{{invoicePdfUrl}}'}
                             </span>
                           </div>
                         </div>

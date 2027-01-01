@@ -40,12 +40,12 @@ import {
 import { TemplateMessageEditor } from '../components/campaigns/TemplateMessageEditor';
 import { useAudienceSummary } from '../hooks/useAudienceSummary';
 import {
-  createTemplateDraft,
   fillSampleName,
   getTemplateDraftError,
   toTemplateMessage,
   type TemplateDraft,
 } from '../utils/template-message';
+import { replaceTemplate, startTemplateDraft } from '../utils/template-setup';
 import { cn } from '../lib/utils';
 import { channelDisplayLabel, pickDefaultChannel } from '../utils/channel-label';
 
@@ -137,7 +137,7 @@ export const NewCampaignPage: React.FC = () => {
         // Only approved templates can be launched.
         const approved = (templates || []).filter(isTemplateSendable);
         setChannelTemplates(approved);
-        if (approved.length > 0) setBroadcastDraft(createTemplateDraft(approved[0]));
+        if (approved.length > 0) setBroadcastDraft(startTemplateDraft(approved[0]));
       })
       .catch((err) => {
         if (isCurrent) showToast(err instanceof Error ? err.message : 'Failed to load WhatsApp templates', 'error');
@@ -149,6 +149,9 @@ export const NewCampaignPage: React.FC = () => {
       isCurrent = false;
     };
   }, [selectedChannelId, isWhatsAppChannel, showToast]);
+
+  const handleTemplateSaved = (template: WhatsAppTemplate) =>
+    setChannelTemplates((templates) => replaceTemplate(templates, template));
 
   const campaignAudience = toCampaignAudience(audience);
   const audienceCount = useAudienceSummary(selectedChannelId, campaignAudience);
@@ -584,6 +587,8 @@ export const NewCampaignPage: React.FC = () => {
                   draft={broadcastDraft}
                   onChange={setBroadcastDraft}
                   attributeKeys={attributeKeys}
+                  channelId={selectedChannelId}
+                  onTemplateSaved={handleTemplateSaved}
                   disabled={isSubmitting}
                 />
               ) : (
@@ -631,6 +636,8 @@ export const NewCampaignPage: React.FC = () => {
               templates={channelTemplates}
               isLoadingTemplates={isLoadingTemplates}
               attributeKeys={attributeKeys}
+              channelId={selectedChannelId}
+              onTemplateSaved={handleTemplateSaved}
               disabled={isSubmitting}
             />
           )}

@@ -61,6 +61,7 @@ const FIELD_LABELS: Record<string, string> = {
   url: 'Webhook URL',
   templateName: 'Template',
   language: 'Language',
+  useTemplateSetup: "Uses the template's values",
   templateParams: 'Template variables',
   headerType: 'Header type',
   headerValue: 'Header value',

@@ -63,8 +63,6 @@ import type {
   ConversationSummary,
   IntentClassification,
   WhatsAppTemplate,
-  CarouselSendCard,
-  TemplateButtonValue,
 } from '../types';
 import { useToast } from '../context/ToastContext';
 import { Badge } from '../components/common/Badge';
@@ -80,19 +78,23 @@ import { Input } from '../components/common/Input';
 import { formatDateTime, formatRelativeTime, cn } from '../lib/utils';
 import { WhatsAppTemplateCard } from '../components/chat/WhatsAppTemplateCard';
 import { registerChannelTemplates } from '../utils/whatsapp-templates';
-import { getFillableHeader, templateKey } from '../utils/template-message';
+import {
+  createTemplateDraft,
+  getFillableHeader,
+  getTemplateDraftError,
+  templateKey,
+  toTemplateMessage,
+  type TemplateDraft,
+} from '../utils/template-message';
+import { fillFromSetup, hasUsableSetup } from '../utils/template-setup';
+import { TemplateValues } from '../components/campaigns/TemplateValues';
 import { isTemplateSendable } from '../lib/whatsapp-health';
 import { MEDIA_ACCEPT, validateMediaFile } from '../utils/media-limits';
 import { channelLabel } from '../utils/channel-label';
-import { TemplateMediaUploader, TemplateMediaValue } from '../components/common/TemplateMediaUploader';
+import { TemplateMediaUploader } from '../components/common/TemplateMediaUploader';
 import { TemplateButtonValueFields } from '../components/common/TemplateButtonValueFields';
-import { createButtonValues, getButtonValuesError } from '../utils/template-button-values';
 import { CarouselSendEditor } from '../components/common/CarouselSendEditor';
-import {
-  buildInitialSendCards,
-  getCarouselComponent,
-  validateSendCards,
-} from '../utils/carousel-template';
+import { getCarouselComponent } from '../utils/carousel-template';
 
 /** Channel name for a conversation; webchat gets its short widget code, e.g. "Website Live Chat (ad96)". */
 const conversationChannelLabel = (
@@ -206,11 +208,10 @@ export const InboxPage: React.FC = () => {
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [channelTemplates, setChannelTemplates] = useState<WhatsAppTemplate[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
-  const [selectedTemplate, setSelectedTemplate] = useState<WhatsAppTemplate | null>(null);
-  const [templateParams, setTemplateParams] = useState<Record<string, string>>({});
-  const [templateMedia, setTemplateMedia] = useState<TemplateMediaValue>({});
-  const [carouselCards, setCarouselCards] = useState<CarouselSendCard[]>([]);
-  const [buttonParams, setButtonParams] = useState<TemplateButtonValue[]>([]);
+  const [templateDraft, setTemplateDraft] = useState<TemplateDraft | null>(null);
+  const [isLoadingValues, setIsLoadingValues] = useState(false);
+  /** Counts choices, so that values loaded for an earlier choice are dropped. */
+  const templateChoiceRef = useRef(0);
   const [isSendingTemplate, setIsSendingTemplate] = useState(false);
 
   // Modals
@@ -256,6 +257,7 @@ export const InboxPage: React.FC = () => {
     setIsMobileDrawerOpen(false);
   };
 
+  const selectedTemplate = templateDraft?.template ?? null;
   const selectedHeaderType = selectedTemplate ? getFillableHeader(selectedTemplate) : null;
 
   const getMediaUrl = (msg: Message): string | null => {
@@ -845,10 +847,8 @@ export const InboxPage: React.FC = () => {
 
     setIsTemplateModalOpen(true);
     setIsLoadingTemplates(true);
-    setSelectedTemplate(null);
-    setTemplateParams({});
-    setTemplateMedia({});
-    setCarouselCards([]);
+    setTemplateDraft(null);
+    templateChoiceRef.current++; // values still loading belong to the previous choice
 
     try {
       if (channelId) {
@@ -856,90 +856,59 @@ export const InboxPage: React.FC = () => {
         registerChannelTemplates(channelId, templates);
         const sendable = templates.filter(isTemplateSendable);
         setChannelTemplates(sendable);
-        if (sendable.length > 0) handleSelectTemplate(sendable[0]);
+        if (sendable.length > 0) void handleSelectTemplate(sendable[0]);
       } else {
         setChannelTemplates([]);
-        setSelectedTemplate(null);
       }
     } catch (err) {
       console.warn('[InboxPage] Failed to fetch channel templates:', err);
       setChannelTemplates([]);
-      setSelectedTemplate(null);
     } finally {
       setIsLoadingTemplates(false);
     }
   };
 
-  const handleSelectTemplate = (tpl: WhatsAppTemplate) => {
-    setSelectedTemplate(tpl);
-    const newParams: Record<string, string> = {};
+  const handleSelectTemplate = async (tpl: WhatsAppTemplate) => {
+    const choice = ++templateChoiceRef.current;
+    const empty = createTemplateDraft(tpl);
+    const contactName = activeConversation?.contactName || contact?.name || '';
+    setTemplateDraft({ ...empty, params: { ...empty.params, ...('1' in empty.params && { '1': contactName }) } });
+    setIsLoadingValues(false);
+    if (!selectedConvId || !hasUsableSetup(tpl)) return;
 
-    tpl.components?.forEach((comp) => {
-      if (comp.type === 'BODY' && comp.text) {
-        const matches = comp.text.match(/\{\{([0-9]+)\}\}/g);
-        if (matches) {
-          matches.forEach((m) => {
-            const num = m.replace(/[\{\}]/g, '');
-            if (num === '1' && (activeConversation?.contactName || contact?.name)) {
-              newParams[num] = activeConversation?.contactName || contact?.name || '';
-            } else {
-              newParams[num] = '';
-            }
-          });
-        }
+    setIsLoadingValues(true);
+    try {
+      const { values } = await conversationsApi.getTemplateValues(selectedConvId, tpl);
+      if (choice !== templateChoiceRef.current || !values) return;
+      const filled = fillFromSetup(tpl, values);
+      // A value this contact does not have is asked for; the rest stays filled in.
+      setTemplateDraft({ ...filled, usesSetup: getTemplateDraftError(filled) === null });
+    } catch (err) {
+      if (choice === templateChoiceRef.current) {
+        showToast(err instanceof Error ? err.message : "Could not load the template's values", 'error');
       }
-    });
-
-    setTemplateParams(newParams);
-    setTemplateMedia({});
-    setButtonParams(createButtonValues(tpl));
-    setCarouselCards(getCarouselComponent(tpl) ? buildInitialSendCards(tpl) : []);
+    } finally {
+      if (choice === templateChoiceRef.current) setIsLoadingValues(false);
+    }
   };
 
   const handleSendTemplate = async () => {
-    if (!selectedConvId || !selectedTemplate) return;
-
-    const headerType = getFillableHeader(selectedTemplate);
-    const finalHeaderValue = templateMedia.headerValue?.trim() || undefined;
-
-    if (headerType && !finalHeaderValue && !templateMedia.mediaStorageKey) {
-      showToast(
-        headerType === 'TEXT'
-          ? 'Enter a value for the template header.'
-          : `Please upload a ${headerType.toLowerCase()} file or provide a media URL for this template.`,
-        'error'
-      );
-      return;
-    }
-
-    const isCarouselTemplate = !!getCarouselComponent(selectedTemplate);
-    if (isCarouselTemplate) {
-      const carouselError = validateSendCards(selectedTemplate, carouselCards);
-      if (carouselError) {
-        showToast(carouselError, 'error');
-        return;
-      }
-    }
-
-    const buttonError = getButtonValuesError(selectedTemplate, buttonParams);
-    if (buttonError) {
-      showToast(buttonError, 'error');
+    if (!selectedConvId || !templateDraft || !selectedTemplate) return;
+    const valueError = getTemplateDraftError(templateDraft);
+    if (valueError) {
+      showToast(valueError, 'error');
       return;
     }
 
     setIsSendingTemplate(true);
 
     try {
+      const { name: templateName, language: templateLanguage, params: templateParams, ...content } = toTemplateMessage(templateDraft);
       const sentMsg = await conversationsApi.sendTemplate(selectedConvId, {
-        templateName: selectedTemplate.name,
-        templateLanguage: selectedTemplate.language || 'en',
+        templateName,
+        templateLanguage,
         templateParams,
-        headerType: headerType ?? undefined,
-        headerValue: finalHeaderValue,
-        mediaStorageKey: templateMedia.mediaStorageKey,
-        filename: templateMedia.filename,
-        buttonParams: buttonParams.length > 0 ? buttonParams : undefined,
-        carouselCards: isCarouselTemplate ? carouselCards : undefined,
+        ...content,
       });
 
       setMessages((prev) => {
@@ -962,10 +931,7 @@ export const InboxPage: React.FC = () => {
       );
       setTimeout(scrollToBottom, 50);
       setIsTemplateModalOpen(false);
-      setSelectedTemplate(null);
-      setTemplateParams({});
-      setTemplateMedia({});
-      setCarouselCards([]);
+      setTemplateDraft(null);
       showToast(`Template "${selectedTemplate.name}" sent successfully`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to send template', 'error');
@@ -2648,7 +2614,7 @@ export const InboxPage: React.FC = () => {
                   value={selectedTemplate ? templateKey(selectedTemplate) : ''}
                   onChange={(e) => {
                     const tpl = channelTemplates.find((t) => templateKey(t) === e.target.value);
-                    if (tpl) handleSelectTemplate(tpl);
+                    if (tpl) void handleSelectTemplate(tpl);
                   }}
                   className="w-full text-xs rounded-xl border border-gray-200 px-3.5 py-2.5 bg-white font-medium focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 focus:outline-none"
                 >
@@ -2661,69 +2627,91 @@ export const InboxPage: React.FC = () => {
               </div>
 
               {/* Dynamic Parameter Inputs */}
-              {selectedTemplate && (
+              {templateDraft && selectedTemplate && (
                 <div className="space-y-3">
-                  {/* Header parameter or media uploader */}
-                  {selectedHeaderType && (
-                    <TemplateMediaUploader
-                      headerType={selectedHeaderType}
-                      value={templateMedia}
-                      onChange={setTemplateMedia}
-                      allowVariables={false}
-                      label={
-                        selectedHeaderType === 'TEXT'
-                          ? 'Header Text / Variable {{1}}'
-                          : `Template Header ${selectedHeaderType.toLowerCase()}`
-                      }
-                      description={
-                        selectedHeaderType === 'TEXT'
-                          ? 'Enter the text value for the header.'
-                          : 'Upload an image, video, or document to send with this template.'
-                      }
-                    />
-                  )}
-
-                  {Object.keys(templateParams).length > 0 && (
-                    <div className="space-y-2 p-3 bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700 rounded-xl">
-                      <span className="text-xs font-bold text-gray-800 dark:text-gray-200">
-                        Fill Template Variables:
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {Object.keys(templateParams).map((paramKey) => (
-                          <div key={paramKey}>
-                            <label className="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-0.5">
-                              Variable {'{{' + paramKey + '}}'}
-                            </label>
-                            <input
-                              type="text"
-                              placeholder={`Value for {{${paramKey}}}`}
-                              value={templateParams[paramKey] || ''}
-                              onChange={(e) =>
-                                setTemplateParams((prev) => ({ ...prev, [paramKey]: e.target.value }))
-                              }
-                              className="w-full text-xs rounded-lg border border-gray-200 dark:border-gray-700 px-2.5 py-1.5 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-primary-500"
-                            />
-                          </div>
-                        ))}
-                      </div>
+                  {isLoadingValues ? (
+                    <div className="p-4 flex items-center gap-2 text-xs text-gray-500">
+                      <Spinner size="sm" />
+                      <span>Filling in the values for this contact...</span>
                     </div>
-                  )}
-
-                  <TemplateButtonValueFields
-                    id="inbox-template"
-                    template={selectedTemplate}
-                    value={buttonParams}
-                    onChange={setButtonParams}
-                    disabled={isSendingTemplate}
-                  />
-
-                  {getCarouselComponent(selectedTemplate) && (
-                    <CarouselSendEditor
-                      template={selectedTemplate}
-                      value={carouselCards}
-                      onChange={setCarouselCards}
+                  ) : (
+                    <TemplateValues
+                      key={templateKey(selectedTemplate)}
+                      id="inbox-template"
+                      draft={templateDraft}
+                      onChange={setTemplateDraft}
+                      attributeKeys={[]}
+                      note="Filled in for this contact. A change here is only for this message."
+                      onUseTemplateValues={() => void handleSelectTemplate(selectedTemplate)}
                       disabled={isSendingTemplate}
-                    />
+                    >
+                      {/* Header parameter or media uploader */}
+                      {selectedHeaderType && (
+                        <TemplateMediaUploader
+                          headerType={selectedHeaderType}
+                          value={templateDraft.media}
+                          onChange={(media) => setTemplateDraft({ ...templateDraft, media })}
+                          allowVariables={false}
+                          label={
+                            selectedHeaderType === 'TEXT'
+                              ? 'Header Text / Variable {{1}}'
+                              : `Template Header ${selectedHeaderType.toLowerCase()}`
+                          }
+                          description={
+                            selectedHeaderType === 'TEXT'
+                              ? 'Enter the text value for the header.'
+                              : 'Upload an image, video, or document to send with this template.'
+                          }
+                        />
+                      )}
+
+                      {Object.keys(templateDraft.params).length > 0 && (
+                        <div className="space-y-2 p-3 bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700 rounded-xl">
+                          <span className="text-xs font-bold text-gray-800 dark:text-gray-200">
+                            Fill Template Variables:
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {Object.keys(templateDraft.params).map((paramKey) => (
+                              <div key={paramKey}>
+                                <label className="block text-[11px] font-medium text-gray-600 dark:text-gray-400 mb-0.5">
+                                  Variable {'{{' + paramKey + '}}'}
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder={`Value for {{${paramKey}}}`}
+                                  value={templateDraft.params[paramKey] || ''}
+                                  onChange={(e) =>
+                                    setTemplateDraft({
+                                      ...templateDraft,
+                                      params: { ...templateDraft.params, [paramKey]: e.target.value },
+                                    })
+                                  }
+                                  className="w-full text-xs rounded-lg border border-gray-200 dark:border-gray-700 px-2.5 py-1.5 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:border-primary-500"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <TemplateButtonValueFields
+                        id="inbox-template"
+                        template={selectedTemplate}
+                        value={templateDraft.buttonParams}
+                        onChange={(buttonParams) => setTemplateDraft({ ...templateDraft, buttonParams })}
+                        disabled={isSendingTemplate}
+                      />
+
+                      {getCarouselComponent(selectedTemplate) && (
+                        <CarouselSendEditor
+                          template={selectedTemplate}
+                          value={templateDraft.carouselCards}
+                          onChange={(carouselCards) => setTemplateDraft({ ...templateDraft, carouselCards })}
+                          disabled={isSendingTemplate}
+                        />
+                      )}
+
+                    </TemplateValues>
                   )}
 
                   {/* Live WhatsApp Bubble Preview */}
@@ -2739,14 +2727,14 @@ export const InboxPage: React.FC = () => {
                           content: {
                             templateName: selectedTemplate.name,
                             templateLanguage: selectedTemplate.language,
-                            templateParams,
+                            templateParams: templateDraft.params,
                             headerType: selectedTemplate.components?.find((c) => c.type === 'HEADER')?.format as any,
-                            headerValue: templateMedia.headerValue?.trim() || undefined,
-                            mediaUrl: templateMedia.headerValue?.trim() || undefined,
+                            headerValue: templateDraft.media.headerValue?.trim() || undefined,
+                            mediaUrl: templateDraft.media.headerValue?.trim() || undefined,
                             bodyText: selectedTemplate.components?.find((c) => c.type === 'BODY')?.text,
                             footerText: selectedTemplate.components?.find((c) => c.type === 'FOOTER')?.text,
                             buttons: (selectedTemplate.components?.find((c) => c.type === 'BUTTONS') as any)?.buttons,
-                            carouselCards: carouselCards.length > 0 ? carouselCards : undefined,
+                            carouselCards: templateDraft.carouselCards.length > 0 ? templateDraft.carouselCards : undefined,
                           },
                         }}
                         knownTemplates={[selectedTemplate]}
@@ -2764,7 +2752,7 @@ export const InboxPage: React.FC = () => {
                 <Button
                   variant="primary"
                   type="button"
-                  disabled={!selectedTemplate || isSendingTemplate}
+                  disabled={!selectedTemplate || isLoadingValues || isSendingTemplate}
                   isLoading={isSendingTemplate}
                   onClick={handleSendTemplate}
                   icon={<Send className="w-4 h-4" />}

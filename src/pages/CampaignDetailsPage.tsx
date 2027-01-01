@@ -50,6 +50,7 @@ import { Modal } from '../components/common/Modal';
 import { formatDateTime, cn } from '../lib/utils';
 import { DeliveryFailureNote } from '../components/common/DeliveryFailureNote';
 import { DripSchedulerNote } from '../components/campaigns/DripSchedulerNote';
+import { TemplateValueList } from '../components/campaigns/TemplateValueList';
 import { CampaignControls } from '../components/campaigns/CampaignControls';
 import { getDeliveryFailure } from '../utils/whatsapp-errors';
 import { describeCampaignLaunch, describeDripStep } from '../utils/campaign-send';
@@ -773,6 +774,7 @@ export const CampaignDetailsPage: React.FC = () => {
                       <p className="text-xs text-gray-600 italic bg-white p-2.5 rounded-lg border border-gray-100">
                         {describeDripStep(step)}
                       </p>
+                      {step.template && <TemplateValueList message={step.template} />}
                     </div>
                   );
                 })}
@@ -912,6 +914,21 @@ export const CampaignDetailsPage: React.FC = () => {
                     )}
                   </div>
                 </div>
+              )}
+
+              {campaign.type === 'broadcast' && def.templateName && (
+                <div className="space-y-1.5">
+                  <span className="text-gray-400 block">Values used by this campaign</span>
+                  <TemplateValueList
+                    message={{ ...def, name: def.templateName, params: def.templateParams }}
+                  />
+                </div>
+              )}
+              {(def.templateName || def.steps?.some((step: DripStep) => step.template)) && (
+                <p className="text-[11px] text-gray-500">
+                  Changing the template's values does not change this campaign. A contact's own value is read just before
+                  each message is sent.
+                </p>
               )}
 
               {/* Standard Plain Text Broadcast Preview */}

@@ -611,6 +611,8 @@ export interface TemplateNode {
   type: 'template';
   templateName: string;
   language?: string;
+  /** Uses the values saved with the template, read at every send; the node then has none of its own. */
+  useTemplateSetup?: boolean;
   templateParams?: Record<string, string>;
   headerType?: 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO';
   headerValue?: string;

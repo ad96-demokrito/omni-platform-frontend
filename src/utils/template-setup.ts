@@ -2,7 +2,7 @@ import type { ContactField, FlowReference, TemplateDraftContent, TemplateMessage
 import { buildInitialSendCards, getCarouselComponent } from './carousel-template';
 import { getButtonValueSpecs } from './template-button-values';
 import type { TemplateFormState } from './template-form';
-import { createTemplateDraft, getFillableHeader, getTemplateDraftError, toTemplateMessage, type TemplateDraft } from './template-message';
+import { createTemplateDraft, getFillableHeader, getTemplateDraftError, templateKey, toTemplateMessage, type TemplateDraft } from './template-message';
 
 /** `{{city}}`, `{{contact.city}}` and `{{contact.attributes.city}}` all read the field `city` (as on the server). */
 const FIELD_REFERENCE = /{{\s*(?:contact\.(?:attributes\.)?)?(\w+)\s*(?:\|([^{}]*))?}}/g;
@@ -43,6 +43,20 @@ export function fillFromSetup(template: WhatsAppTemplate, setup: Partial<Templat
     }),
   };
 }
+
+/** True when the template has saved values that are complete. */
+export const hasUsableSetup = (template: WhatsAppTemplate): boolean =>
+  Boolean(template.resolvedSetup) && !template.setupMissing;
+
+/** A template just chosen for sending: with the values saved for it, or else with empty fields. */
+export function startTemplateDraft(template: WhatsAppTemplate): TemplateDraft {
+  if (!template.resolvedSetup) return createTemplateDraft(template);
+  return { ...fillFromSetup(template, template.resolvedSetup), usesSetup: hasUsableSetup(template) };
+}
+
+/** Puts a template that was just changed in the place of its old version. */
+export const replaceTemplate = (templates: WhatsAppTemplate[], changed: WhatsAppTemplate): WhatsAppTemplate[] =>
+  templates.map((template) => (templateKey(template) === templateKey(changed) ? changed : template));
 
 /** Keeps values with their button or card when these are moved, added or removed in the editor. */
 export function followForm(
