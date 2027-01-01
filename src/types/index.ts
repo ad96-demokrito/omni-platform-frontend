@@ -1121,6 +1121,9 @@ export interface KnowledgeBase {
   tenantId?: string;
   tenant_id?: string;
   name: string;
+  /** `offline` is an old choice without AI: it gives an error until a model is chosen. */
+  provider?: 'auto' | 'anthropic' | 'openai' | 'offline';
+  model?: string;
   description?: string | null;
   embeddingModel?: string;
   embedding_model?: string;
@@ -1217,10 +1220,10 @@ export interface IntentClassification {
 export interface RAGQueryResult {
   answer: string;
   confidence: number;
-  usedSources: Array<{
+  sources: Array<{
     documentTitle: string;
-    content: string;
-    similarity: number;
+    snippet: string;
+    similarityScore: number;
   }>;
   latencyMs: number;
 }

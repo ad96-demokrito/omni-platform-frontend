@@ -467,29 +467,34 @@ export const InboxPage: React.FC = () => {
   }, [messages, isLoadingMessages, selectedConvId]);
 
   // Fetch Smart Reply suggestions for active conversation
-  const fetchSmartReplies = async (convId?: string) => {
-    const id = convId || selectedConvId;
-    if (!id) return;
+  const suggestionsForRef = useRef<string | null>(null);
+  const fetchSmartReplies = async ({ isAutomatic = false } = {}) => {
+    if (!selectedConvId) return;
+    suggestionsForRef.current = selectedConvId;
     setIsLoadingSuggestions(true);
     try {
-      const res = await aiCopilotApi.suggestReplies({ conversationId: id });
-      setReplySuggestions(res.suggestions || []);
-    } catch {
-      // Non-critical background feature
+      const res = await aiCopilotApi.suggestReplies({ conversationId: selectedConvId });
+      if (suggestionsForRef.current === selectedConvId) setReplySuggestions(res.suggestions || []);
+    } catch (err) {
+      // Opening a chat must not show an error for something nobody asked for
+      if (!isAutomatic) showToast(err instanceof Error ? err.message : 'Failed to get suggestions', 'error');
     } finally {
-      setIsLoadingSuggestions(false);
+      if (suggestionsForRef.current === selectedConvId) setIsLoadingSuggestions(false);
     }
   };
 
   // Auto-fetch suggestions when switching conversations
   useEffect(() => {
+    // Suggestions are written for one customer, so they never stay for the next chat
+    setReplySuggestions([]);
+    suggestionsForRef.current = null;
+    setIsLoadingSuggestions(false);
     if (selectedConvId) {
       setConversationSummary(null);
       setIntentClassification(null);
       setRephraseResult(null);
-      fetchSmartReplies(selectedConvId);
-    } else {
-      setReplySuggestions([]);
+      // Every request is paid for, so none is made for people who do not see the suggestions
+      if (canWorkConversations && showSuggestions) void fetchSmartReplies({ isAutomatic: true });
     }
   }, [selectedConvId]);
 

@@ -65,6 +65,24 @@ const EMPTY_DOC_FORM = {
 const formatFileSize = (bytes: number) =>
   bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
+type AiProvider = NonNullable<KnowledgeBase['provider']>;
+
+const PROVIDER_LABELS: Record<AiProvider, string> = {
+  anthropic: 'Claude Haiku 5.5',
+  openai: 'GPT-4o mini',
+  auto: 'Automatic (Claude, then OpenAI)',
+  offline: 'No AI chosen',
+};
+
+interface KbForm {
+  name: string;
+  description: string;
+  system_prompt: string;
+  provider: AiProvider;
+  temperature: number;
+  is_active: boolean;
+}
+
 export const KnowledgeBasePage: React.FC = () => {
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [selectedKb, setSelectedKb] = useState<KnowledgeBase | null>(null);
@@ -79,12 +97,11 @@ export const KnowledgeBasePage: React.FC = () => {
   // Create / Edit Knowledge Base Modal
   const [isKbModalOpen, setIsKbModalOpen] = useState(false);
   const [editingKb, setEditingKb] = useState<KnowledgeBase | null>(null);
-  const [kbForm, setKbForm] = useState({
+  const [kbForm, setKbForm] = useState<KbForm>({
     name: '',
     description: '',
     system_prompt: '',
-    provider: 'claude',
-    model: 'claude-3-5-sonnet',
+    provider: 'anthropic',
     temperature: 0.2,
     is_active: true,
   });
@@ -163,8 +180,7 @@ export const KnowledgeBasePage: React.FC = () => {
       description: '',
       system_prompt:
         'You are an expert AI customer support assistant. Answer the user query strictly using the provided context. If the answer cannot be found in the context, politely clarify or state that you will connect them with a human specialist.',
-      provider: 'claude',
-      model: 'claude-3-5-sonnet',
+      provider: 'anthropic',
       temperature: 0.2,
       is_active: true,
     });
@@ -180,8 +196,7 @@ export const KnowledgeBasePage: React.FC = () => {
       system_prompt:
         (kb as any).system_prompt ||
         'You are an expert AI customer support assistant. Answer the user query strictly using the provided context.',
-      provider: (kb as any).provider || 'claude',
-      model: (kb as any).model || 'claude-3-5-sonnet',
+      provider: kb.provider || 'auto',
       temperature: (kb as any).temperature ?? 0.2,
       is_active: (kb as any).is_active ?? true,
     });
@@ -593,7 +608,7 @@ export const KnowledgeBasePage: React.FC = () => {
                           {chunkCount} chunks
                         </span>
                         <span className="text-[10px] text-gray-400 font-mono">
-                          {(kb as any).provider || 'claude'}
+                          {PROVIDER_LABELS[kb.provider ?? 'auto']}
                         </span>
                       </div>
                     </div>
@@ -616,7 +631,7 @@ export const KnowledgeBasePage: React.FC = () => {
                       {selectedKb.name}
                     </h2>
                     <Badge variant="purple" size="sm" className="shrink-0">
-                      {(selectedKb as any).model || 'claude-3-5-sonnet'}
+                      {selectedKb.provider === 'offline' ? 'No AI chosen' : selectedKb.model}
                     </Badge>
                   </div>
                   <p
@@ -877,21 +892,21 @@ export const KnowledgeBasePage: React.FC = () => {
                         {ragResult.answer}
                       </div>
 
-                      {ragResult.usedSources && ragResult.usedSources.length > 0 && (
+                      {ragResult.sources.length > 0 && (
                         <div className="pt-2">
                           <p className="text-[11px] font-semibold text-purple-900 uppercase tracking-wider mb-1.5">
-                            Attributed Grounding Sources ({ragResult.usedSources.length}):
+                            Attributed Grounding Sources ({ragResult.sources.length}):
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {ragResult.usedSources.map((src, i) => (
+                            {ragResult.sources.map((src, i) => (
                               <div key={i} className="p-2.5 bg-white/90 rounded-lg border border-purple-100 text-xs">
                                 <div className="flex items-center justify-between font-semibold text-gray-900 mb-1">
                                   <span className="truncate">{src.documentTitle || 'Document'}</span>
                                   <span className="text-[10px] text-purple-600 bg-purple-50 px-1.5 py-0.5 rounded">
-                                    {(src.similarity * 100).toFixed(1)}% match
+                                    {(src.similarityScore * 100).toFixed(1)}% match
                                   </span>
                                 </div>
-                                <p className="text-gray-600 text-[11px] line-clamp-3 italic">"{src.content}"</p>
+                                <p className="text-gray-600 text-[11px] line-clamp-3 italic">"{src.snippet}"</p>
                               </div>
                             ))}
                           </div>
@@ -941,22 +956,18 @@ export const KnowledgeBasePage: React.FC = () => {
                         className="w-full p-2.5 text-xs bg-white border border-gray-300 rounded-lg font-mono text-gray-700 focus:outline-none"
                       />
                       <p className="text-[11px] text-gray-500">
-                        To modify system prompt instructions, temperature, or models, click "Edit Knowledge Base".
+                        To modify system prompt instructions or the AI model, click "Edit Knowledge Base".
                       </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-4 text-xs pt-2">
                       <div>
                         <span className="text-gray-500">LLM Provider:</span>
-                        <p className="font-semibold text-gray-800 uppercase">{(selectedKb as any).provider || 'Claude'}</p>
+                        <p className="font-semibold text-gray-800">{PROVIDER_LABELS[selectedKb.provider ?? 'auto']}</p>
                       </div>
                       <div>
                         <span className="text-gray-500">Model Name:</span>
-                        <p className="font-semibold text-gray-800">{(selectedKb as any).model || 'claude-3-5-sonnet'}</p>
-                      </div>
-                      <div>
-                        <span className="text-gray-500">Sampling Temperature:</span>
-                        <p className="font-semibold text-gray-800">{(selectedKb as any).temperature ?? 0.2}</p>
+                        <p className="font-semibold text-gray-800">{selectedKb.provider === 'offline' ? '—' : selectedKb.model}</p>
                       </div>
                       <div>
                         <span className="text-gray-500">Status:</span>
@@ -1015,33 +1026,20 @@ export const KnowledgeBasePage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-gray-700">AI Provider</label>
-              <select
-                value={kbForm.provider}
-                onChange={(e) => setKbForm({ ...kbForm, provider: e.target.value })}
-                className="w-full px-3 py-2 text-sm bg-white border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
-              >
-                <option value="claude">Anthropic Claude</option>
-                <option value="openai">OpenAI</option>
-                <option value="offline">Deterministic Offline Engine</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-gray-700">Model</label>
-              <select
-                value={kbForm.model}
-                onChange={(e) => setKbForm({ ...kbForm, model: e.target.value })}
-                className="w-full px-3 py-2 text-sm bg-white border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
-              >
-                <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
-                <option value="claude-3-haiku">Claude 3 Haiku (Fast)</option>
-                <option value="gpt-4o-mini">GPT-4o Mini</option>
-                <option value="offline-vector">Offline Vector Matcher</option>
-              </select>
-            </div>
+          <div className="space-y-1.5">
+            <label htmlFor="kb_provider" className="text-xs font-semibold text-gray-700">AI model</label>
+            <select
+              id="kb_provider"
+              required
+              value={kbForm.provider === 'offline' ? '' : kbForm.provider}
+              onChange={(e) => setKbForm({ ...kbForm, provider: e.target.value as AiProvider })}
+              className="w-full px-3 py-2 text-sm bg-white border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
+            >
+              {kbForm.provider === 'offline' && <option value="">Choose a model</option>}
+              <option value="anthropic">{PROVIDER_LABELS.anthropic}</option>
+              <option value="openai">{PROVIDER_LABELS.openai}</option>
+              <option value="auto">{PROVIDER_LABELS.auto}</option>
+            </select>
           </div>
 
           <div className="flex items-center gap-2 pt-2">
