@@ -1,6 +1,8 @@
 import React from 'react';
+import { cn } from '../../lib/utils';
 import type { ButtonFormState } from '../../utils/template-buttons';
 import { COPY_CODE_MAX } from '../../utils/template-rules';
+import { ChoiceTabs } from '../templates/TemplateSection';
 
 interface TemplateButtonFieldsProps {
   button: ButtonFormState;
@@ -8,30 +10,33 @@ interface TemplateButtonFieldsProps {
 }
 
 const INPUT_CLASS =
-  'w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md focus:ring-2 focus:ring-primary-500 text-slate-900 dark:text-white';
+  'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500';
 
 /** The editable fields of one template button (label + type-specific value). */
 export const TemplateButtonFields: React.FC<TemplateButtonFieldsProps> = ({ button, onChange }) => (
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-    <div className="space-y-1">
-      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-        Button Label (Max 25 chars)
-      </label>
-      <input
-        type="text"
-        maxLength={25}
-        value={button.text}
-        onChange={(e) => onChange({ text: e.target.value })}
-        placeholder="e.g. Track Package"
-        className={INPUT_CLASS}
-        required
-      />
-    </div>
+    {/* WhatsApp writes the text of a copy button itself */}
+    {button.type !== 'COPY_CODE' && (
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">
+          Button text (25 characters at most)
+        </label>
+        <input
+          type="text"
+          maxLength={25}
+          value={button.text}
+          onChange={(e) => onChange({ text: e.target.value })}
+          placeholder="e.g. Track Package"
+          className={INPUT_CLASS}
+          required
+        />
+      </div>
+    )}
 
     {button.type === 'PHONE_NUMBER' && (
       <div className="space-y-1">
-        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-          Phone Number (E.164)
+        <label className="block text-xs font-medium text-gray-700">
+          Phone number with country code
         </label>
         <input
           type="text"
@@ -46,8 +51,8 @@ export const TemplateButtonFields: React.FC<TemplateButtonFieldsProps> = ({ butt
 
     {button.type === 'COPY_CODE' && (
       <div className="space-y-1">
-        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-          Coupon / Offer Code (Max {COPY_CODE_MAX} chars)
+        <label className="block text-xs font-medium text-gray-700">
+          Code to copy ({COPY_CODE_MAX} characters at most)
         </label>
         <input
           type="text"
@@ -61,38 +66,86 @@ export const TemplateButtonFields: React.FC<TemplateButtonFieldsProps> = ({ butt
       </div>
     )}
 
-    {button.type === 'URL' && (
-      <>
-        <div className="space-y-1 sm:col-span-2">
-          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-            Website URL (may end with {'{{1}}'})
-          </label>
+    {button.type === 'URL' && <LinkFields button={button} onChange={onChange} />}
+  </div>
+);
+
+const VARIABLE = '{{1}}';
+const LINK_TYPES = [
+  { value: 'STATIC', label: 'Static' },
+  { value: 'DYNAMIC', label: 'Dynamic' },
+] as const;
+
+/** Meta's two kinds of link. A dynamic one is stored as the address followed by {{1}}. */
+const LinkFields: React.FC<TemplateButtonFieldsProps> = ({ button, onChange }) => {
+  const url = button.url ?? '';
+  const isDynamic = url.includes(VARIABLE);
+  const address = url.endsWith(VARIABLE) ? url.slice(0, -VARIABLE.length) : url;
+  const sample = button.urlSample?.trim();
+
+  const changeAddress = (next: string) => {
+    const text = next.trim();
+    onChange({ url: isDynamic && !text.endsWith(VARIABLE) ? text + VARIABLE : text });
+  };
+
+  return (
+    <div className="space-y-2.5 sm:col-span-2">
+      <div className="space-y-1">
+        <span className="block text-xs font-medium text-gray-700">Link type</span>
+        <ChoiceTabs
+          label="Link type"
+          options={LINK_TYPES}
+          value={isDynamic ? 'DYNAMIC' : 'STATIC'}
+          onChange={(type) => {
+            const fixed = url.split(VARIABLE).join('');
+            onChange({ url: type === 'DYNAMIC' ? fixed + VARIABLE : fixed });
+          }}
+        />
+        <p className="text-xs text-gray-500">
+          {isDynamic
+            ? 'The end of the link differs per customer, for example an order number.'
+            : 'Every customer opens the same page.'}
+        </p>
+      </div>
+      <label className="block space-y-1">
+        <span className="block text-xs font-medium text-gray-700">Website address</span>
+        <span className="flex items-stretch">
           <input
             type="text"
-            value={button.url || ''}
-            onChange={(e) => onChange({ url: e.target.value })}
-            placeholder="https://example.com/orders/{{1}}"
+            value={address}
+            onChange={(e) => changeAddress(e.target.value)}
+            placeholder={isDynamic ? 'https://example.com/orders/' : 'https://example.com/offers'}
+            className={cn(INPUT_CLASS, isDynamic && 'rounded-r-none')}
+            required
+          />
+          {isDynamic && (
+            <span className="flex items-center rounded-r-lg border border-l-0 border-gray-200 bg-primary-50 px-3 font-mono text-xs font-bold text-primary-700">
+              {VARIABLE}
+            </span>
+          )}
+        </span>
+      </label>
+      {isDynamic && (
+        <label className="block space-y-1">
+          <span className="block text-xs font-medium text-gray-700">
+            Sample for {VARIABLE}, for Meta's review <span className="text-rose-500">*</span>
+          </span>
+          <input
+            type="text"
+            value={button.urlSample || ''}
+            onChange={(e) => onChange({ urlSample: e.target.value })}
+            placeholder="e.g. 12345"
             className={INPUT_CLASS}
             required
           />
-        </div>
-
-        {button.url?.includes('{{1}}') && (
-          <div className="space-y-1 sm:col-span-2 bg-primary-50/50 dark:bg-primary-950/20 p-2 rounded-md border border-primary-200/50 dark:border-primary-800/40">
-            <label className="block text-[10.5px] font-semibold text-primary-900 dark:text-primary-200">
-              Sample value for {'{{1}}'}, for Meta's review <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              value={button.urlSample || ''}
-              onChange={(e) => onChange({ urlSample: e.target.value })}
-              placeholder="e.g. 12345"
-              className="w-full px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-primary-300 dark:border-primary-700 rounded-md focus:ring-2 focus:ring-primary-500 text-slate-900 dark:text-white"
-              required
-            />
-          </div>
-        )}
-      </>
-    )}
-  </div>
-);
+          {address && sample && (
+            <span className="block text-xs text-gray-500 break-all">
+              The customer opens: {address}
+              <strong className="font-semibold text-gray-700">{sample}</strong>
+            </span>
+          )}
+        </label>
+      )}
+    </div>
+  );
+};
