@@ -176,14 +176,13 @@ export const DealsPage: React.FC = () => {
     setIsEditModalOpen(true);
   };
 
-  // Filter deals by search
-  const filteredDeals = deals.filter((d) => {
-    const contact = contacts.find((c) => c.id === d.contactId);
-    const matchesSearch =
-      d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (contact?.name && contact.name.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesSearch;
-  });
+  const contactLabelOf = (deal: Deal): string | null => deal.contactName || deal.contactExternalId || null;
+
+  // Filter deals by title, or the contact's name or number
+  const search = searchQuery.trim().toLowerCase();
+  const filteredDeals = deals.filter((deal) =>
+    [deal.title, deal.contactName, deal.contactExternalId].some((text) => text?.toLowerCase().includes(search))
+  );
 
   // Group deals by stage
   const dealsByStage: Record<Stage, Deal[]> = STAGES.reduce(
@@ -316,7 +315,7 @@ export const DealsPage: React.FC = () => {
                       </div>
                     ) : (
                       stageDeals.map((deal) => {
-                        const contact = contacts.find((c) => c.id === deal.contactId);
+                        const contactLabel = contactLabelOf(deal);
                         return (
                           <Card
                             key={deal.id}
@@ -352,12 +351,12 @@ export const DealsPage: React.FC = () => {
                             </div>
 
                             {/* Contact Info */}
-                            {contact && (
+                            {contactLabel && (
                               <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
                                 <div className="w-6 h-6 rounded-lg bg-gray-100 text-gray-600 flex items-center justify-center text-[10px] font-bold uppercase">
-                                  {contact.name ? contact.name.substring(0, 2) : 'CT'}
+                                  {deal.contactName ? deal.contactName.substring(0, 2) : 'CT'}
                                 </div>
-                                <span className="text-[11px] text-gray-600 truncate">{contact.name || 'Unknown'}</span>
+                                <span className="text-[11px] text-gray-600 truncate">{contactLabel}</span>
                               </div>
                             )}
 

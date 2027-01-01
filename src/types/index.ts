@@ -771,7 +771,7 @@ export interface Deal {
   tenantId: string;
   contactId: string;
   contactName?: string | null;
-  contactExternalId?: string;
+  contactExternalId?: string | null;
   title: string;
   stage: string;
   value: number;
