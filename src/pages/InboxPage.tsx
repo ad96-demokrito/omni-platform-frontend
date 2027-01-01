@@ -77,6 +77,7 @@ import { useAuth } from '../context/AuthContext';
 import { Input } from '../components/common/Input';
 import { formatDateTime, formatRelativeTime, cn } from '../lib/utils';
 import { WhatsAppTemplateCard } from '../components/chat/WhatsAppTemplateCard';
+import { WhatsAppText } from '../components/common/WhatsAppText';
 import { registerChannelTemplates } from '../utils/whatsapp-templates';
 import {
   createTemplateDraft,
@@ -379,6 +380,7 @@ export const InboxPage: React.FC = () => {
     // (the panel shows `contact.name` before the conversation's own name), and a slow response for
     // the chat we just left must not overwrite the one we are on.
     let cancelled = false;
+    setMessages([]);
     setContact(null);
     setDeals([]);
     setOrders([]);
@@ -424,9 +426,10 @@ export const InboxPage: React.FC = () => {
           setOrders([]);
         }
       } catch (err) {
-        showToast('Failed to load messages', 'error');
+        if (!cancelled) showToast('Failed to load messages', 'error');
       } finally {
-        setIsLoadingMessages(false);
+        // The chat we left must not end the spinner of the one we are on
+        if (!cancelled) setIsLoadingMessages(false);
       }
     };
 
@@ -567,7 +570,7 @@ export const InboxPage: React.FC = () => {
           const msgTime = msg.sentAt || msg.createdAt || (msg as any).sent_at || (msg as any).created_at || new Date().toISOString();
           const updated = {
             ...found,
-            lastMessageText: msg.text || (msg as any).last_message_text || 'New message',
+            lastMessageText: msg.preview || msg.text || (msg as any).last_message_text || 'New message',
             lastMessageAt: msgTime,
             ...(msg.direction === 'inbound' ? {
               lastInboundAt: msgTime,
@@ -670,18 +673,17 @@ export const InboxPage: React.FC = () => {
     return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
-  // A template message (e.g. one sent by a campaign) renders its text and carousel cards from the
-  // template's definition, which the client only had once the "Send template" modal was opened.
-  // Load it once per channel as soon as the open conversation holds a template message.
+  // A template message carries its own wording. Messages sent before that was stored need the template
+  // list: load it once per channel as soon as the open conversation holds such a message.
   const [loadedTemplatesChannelId, setLoadedTemplatesChannelId] = useState<string | null>(null);
-  const hasTemplateMessage = messages.some((m) => m.type === 'template');
+  const needsTemplateList = messages.some((m) => m.type === 'template' && !m.content?.template);
   const activeChannelId: string | undefined =
     activeConversation?.channelId || (activeConversation as any)?.channel_id;
   const activeChannelType: string | undefined =
     activeConversation?.channelType || (activeConversation as any)?.channel_type;
 
   useEffect(() => {
-    if (!hasTemplateMessage || !activeChannelId || activeChannelType !== 'whatsapp') return;
+    if (!needsTemplateList || !activeChannelId || activeChannelType !== 'whatsapp') return;
     if (loadedTemplatesChannelId === activeChannelId) return;
 
     let cancelled = false;
@@ -698,7 +700,7 @@ export const InboxPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [hasTemplateMessage, activeChannelId, activeChannelType, loadedTemplatesChannelId]);
+  }, [needsTemplateList, activeChannelId, activeChannelType, loadedTemplatesChannelId]);
 
   // Real-time calculation and tick of 24h WhatsApp session window
   useEffect(() => {
@@ -923,7 +925,7 @@ export const InboxPage: React.FC = () => {
           c.id === selectedConvId
             ? {
                 ...c,
-                lastMessageText: `[Template: ${selectedTemplate.name}]`,
+                lastMessageText: sentMsg.preview || `[Template: ${selectedTemplate.name}]`,
                 lastMessageAt: new Date().toISOString(),
               }
             : c
@@ -1806,7 +1808,7 @@ export const InboxPage: React.FC = () => {
                     </div>
 
                     <p className="text-[11px] text-gray-500 truncate mt-0.5">
-                      {conv.lastMessageText || 'No message preview'}
+                      {conv.lastMessageText ? <WhatsAppText text={conv.lastMessageText} /> : 'No message preview'}
                     </p>
 
                     <div className="flex items-center gap-1.5 mt-2">
@@ -2041,6 +2043,7 @@ export const InboxPage: React.FC = () => {
                               isOutbound ? 'text-gray-400 justify-end' : 'text-gray-400 justify-start'
                             )}
                           >
+                            {senderLabelOf(msg) && <span className="font-semibold">{senderLabelOf(msg)}</span>}
                             <span>{formatDateTime(msg.createdAt || msg.sentAt)}</span>
                             {isOutbound && <MessageStatusTicks status={msg.status} palette="onLight" />}
                           </div>
@@ -2734,6 +2737,8 @@ export const InboxPage: React.FC = () => {
                             bodyText: selectedTemplate.components?.find((c) => c.type === 'BODY')?.text,
                             footerText: selectedTemplate.components?.find((c) => c.type === 'FOOTER')?.text,
                             buttons: (selectedTemplate.components?.find((c) => c.type === 'BUTTONS') as any)?.buttons,
+                            buttonParams: templateDraft.buttonParams,
+                            filename: templateDraft.media.filename,
                             carouselCards: templateDraft.carouselCards.length > 0 ? templateDraft.carouselCards : undefined,
                           },
                         }}

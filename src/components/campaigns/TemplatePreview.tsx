@@ -21,10 +21,9 @@ export const TemplatePreview: React.FC<{ draft: TemplateDraft }> = ({ draft }) =
       knownTemplates: [template],
       carouselCards,
     });
-    const headerText = filled.headerText?.replace(/{{\s*\d+\s*}}/, (variable) => media.headerValue || variable);
     return {
       ...filled,
-      headerText: headerText && fillForSample(headerText),
+      headerText: filled.headerText && fillForSample(filled.headerText),
       headerFilename: media.filename,
       bodyText: fillForSample(filled.bodyText),
       carouselCards: filled.carouselCards.map((card) => ({ ...card, bodyText: card.bodyText && fillForSample(card.bodyText) })),

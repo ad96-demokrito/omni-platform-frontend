@@ -38,6 +38,7 @@ export interface ParsedTemplateDetails {
   headerType?: 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO';
   headerText?: string;
   headerMediaUrl?: string;
+  headerFilename?: string;
   bodyText: string;
   footerText?: string;
   buttons: Array<{
@@ -45,9 +46,24 @@ export interface ParsedTemplateDetails {
     text: string;
     url?: string;
     phone_number?: string;
+    /** The offer code of a Copy Code button. */
+    code?: string;
   }>;
   /** Media cards of a carousel template (empty for standard templates). */
   carouselCards: CarouselPreviewCard[];
+}
+
+/** As the server sends a link value (backend template-button-values.ts, encodeLinkValue). */
+const encodeLinkValue = (value: string): string =>
+  encodeURI(value.trim().replace(/[\uD800-\uDFFF]/gu, ''))
+    .replace(/%25([0-9a-f]{2})/gi, '%$1')
+    .replace(/:/g, '%3A');
+
+/** What is shown of a message whose template is not known: at least the values that were sent. */
+function describeUnknownTemplate(params: Record<string, string> | any[] | undefined): string {
+  const values = Object.values(params ?? {}).filter(Boolean);
+  const sent = values.length > 0 ? `\nValues sent: ${values.join(', ')}` : '';
+  return `The text of this template is not available. It may have been deleted in WhatsApp Manager.${sent}`;
 }
 
 /**
@@ -94,7 +110,9 @@ export function resolveTemplateMessage(options: {
     }
   }
 
-  const template = findTemplate(
+  // The wording stored with the message is what the customer got; the template may have changed since.
+  const stored: Pick<WhatsAppTemplate, 'components'> & Partial<WhatsAppTemplate> | undefined = content?.template;
+  const template = stored ?? findTemplate(
     knownTemplates ?? templatesByChannel.get(options.channelId ?? '') ?? [],
     templateName,
     options.templateLanguage ?? content?.templateLanguage,
@@ -119,14 +137,8 @@ export function resolveTemplateMessage(options: {
           headerType = (comp.format as any) || (comp.text ? 'TEXT' : undefined);
         }
         if (comp.format === 'TEXT' || (!comp.format && comp.text)) {
-          headerText = comp.text;
-        // } else if (comp.format === 'IMAGE' || comp.format === 'VIDEO' || comp.format === 'DOCUMENT') {
-        //   if (!headerMediaUrl) {
-        //     // Check example handles from Meta template definition
-        //     if (comp.example?.header_handle?.[0]) {
-        //       headerMediaUrl = comp.example.header_handle[0];
-        //     }
-        //   }
+          const title = explicitHeaderValue || content?.headerValue;
+          headerText = comp.text?.replace(/\{\{\s*\w+\s*\}\}/, (variable) => title || variable);
         }
       } else if (comp.type === 'BODY') {
         if (!bodyText || bodyText.startsWith('[Template:')) {
@@ -161,14 +173,14 @@ export function resolveTemplateMessage(options: {
       if (Array.isArray(params)) {
         params.forEach((val, idx) => {
           const re = new RegExp(`\\{\\{${idx + 1}\\}\\}`, 'g');
-          bodyText = bodyText.replace(re, String(val ?? ''));
+          bodyText = bodyText.replace(re, () => String(val ?? ''));
         });
       } else if (typeof params === 'object') {
         Object.entries(params).forEach(([key, val]) => {
           // Handle numeric keys {{1}}, {{2}} or named keys {{name}}
           const numKey = Number(key);
           const pattern = !isNaN(numKey) ? `\\{\\{${numKey}\\}\\}` : `\\{\\{${key}\\}\\}`;
-          bodyText = bodyText.replace(new RegExp(pattern, 'g'), String(val ?? ''));
+          bodyText = bodyText.replace(new RegExp(pattern, 'g'), () => String(val ?? ''));
         });
       }
     }
@@ -176,8 +188,19 @@ export function resolveTemplateMessage(options: {
 
   // Fallback bodyText if still empty
   if (!bodyText) {
-    bodyText = rawText && !rawText.startsWith('[Template:') ? rawText : `WhatsApp Template: ${templateName || 'Message'}`;
+    bodyText =
+      rawText && !rawText.startsWith('[Template:')
+        ? rawText
+        : describeUnknownTemplate(templateParams || content?.templateParams);
   }
+
+  const buttonValues: { index: number; param: string }[] = content?.buttonParams ?? [];
+  buttons = buttons.map((button, index) => {
+    const value = buttonValues.find((v) => v.index === index)?.param;
+    if (!value) return button;
+    if (button.type === 'COPY_CODE') return { ...button, code: value };
+    return { ...button, url: button.url?.replace(/\{\{\s*\w+\s*\}\}/, () => encodeLinkValue(value)) };
+  });
 
   return {
     templateName: templateName || 'WhatsApp Template',
@@ -185,7 +208,8 @@ export function resolveTemplateMessage(options: {
     status: template?.status,
     headerType,
     headerText,
-    headerMediaUrl,
+    headerMediaUrl: headerType === 'TEXT' ? undefined : headerMediaUrl,
+    headerFilename: content?.filename,
     bodyText,
     footerText,
     buttons,

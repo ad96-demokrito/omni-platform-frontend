@@ -498,6 +498,8 @@ export interface Message {
   senderType?: 'customer' | 'agent' | 'bot' | 'system';
   senderUserId?: string;
   text?: string;
+  /** One line for the conversation list; for a template the text the customer received. */
+  preview?: string;
   mediaUrl?: string;
   mediaType?: string;
   mediaStorageKey?: string;

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Copy,
   ExternalLink,
   Phone,
   CornerDownLeft,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { CarouselCardStrip } from '../common/CarouselCardStrip';
+import { WhatsAppText } from '../common/WhatsAppText';
 import { resolveTemplateMessage, ParsedTemplateDetails } from '../../utils/whatsapp-templates';
 import { WhatsAppTemplate } from '../../types';
 
@@ -63,6 +65,7 @@ export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
     headerType,
     headerText,
     headerMediaUrl,
+    headerFilename,
     bodyText,
     footerText,
     buttons,
@@ -147,7 +150,7 @@ export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
             <FileText className="w-5 h-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-gray-900 dark:text-gray-100 truncate">Document Attachment</p>
+            <p className="text-xs font-semibold text-gray-900 dark:text-gray-100 truncate">{headerFilename || 'Document'}</p>
             <a
               href={headerMediaUrl}
               target="_blank"
@@ -174,7 +177,7 @@ export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
       {headerText && (
         <div className="px-4 pt-3.5 pb-1">
           <h4 className="text-sm font-bold text-gray-900 dark:text-gray-100 tracking-tight leading-snug">
-            {headerText}
+            <WhatsAppText text={headerText} />
           </h4>
         </div>
       )}
@@ -182,7 +185,7 @@ export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
       {/* Template Body Copy */}
       <div className="px-4 py-3">
         <p className="text-xs md:text-[13px] leading-relaxed whitespace-pre-wrap text-gray-800 dark:text-gray-200 break-words font-normal">
-          {bodyText}
+          <WhatsAppText text={bodyText} />
         </p>
 
         {/* Footer Disclaimer */}
@@ -197,9 +200,8 @@ export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
       {buttons && buttons.length > 0 && (
         <div className="flex flex-col divide-y divide-gray-100 dark:divide-gray-700/60 border-t border-gray-100 dark:border-gray-700/60 bg-gray-50/50 dark:bg-gray-900/30">
           {buttons.map((btn, idx) => {
-            const isUrl = btn.type === 'URL' || !!btn.url;
+            const isUrl = btn.type === 'URL' && /^https?:\/\//i.test(btn.url ?? '');
             const isPhone = btn.type === 'PHONE_NUMBER' || !!btn.phone_number;
-            const isQuickReply = btn.type === 'QUICK_REPLY' || (!isUrl && !isPhone);
 
             if (isUrl) {
               return (
@@ -226,6 +228,19 @@ export const WhatsAppTemplateCard: React.FC<WhatsAppTemplateCardProps> = ({
                   <Phone className="w-3.5 h-3.5" />
                   <span>{btn.text} {btn.phone_number ? `(${btn.phone_number})` : ''}</span>
                 </a>
+              );
+            }
+
+            if (btn.type !== 'QUICK_REPLY') {
+              const isCode = btn.type === 'COPY_CODE';
+              return (
+                <div
+                  key={idx}
+                  className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-gray-700 dark:text-gray-300"
+                >
+                  {isCode && <Copy className="w-3.5 h-3.5 text-gray-400" />}
+                  <span>{isCode ? `Copy offer code${btn.code ? `: ${btn.code}` : ''}` : btn.text}</span>
+                </div>
               );
             }
 
